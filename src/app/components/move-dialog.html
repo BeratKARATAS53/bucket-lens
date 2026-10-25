@@ -1,0 +1,120 @@
+@let t = i18n.t();
+@let rows = items();
+
+<div class="fixed inset-0 z-40 grid place-items-center p-4">
+	<div class="absolute inset-0 bg-ink/45" (click)="requestClose()"></div>
+	<section
+		#panel
+		tabindex="-1"
+		role="dialog"
+		aria-modal="true"
+		aria-labelledby="move-title"
+		class="rise relative z-10 flex max-h-[90dvh] w-full max-w-lg flex-col overflow-y-auto rounded-[1.75rem] bg-raised p-5 text-ink shadow-2xl sm:p-6"
+		[attr.aria-busy]="moving()"
+	>
+		<div class="flex items-start justify-between gap-3">
+			<div class="min-w-0">
+				<h2 id="move-title" class="text-3xl leading-none font-semibold">
+					{{ t.moveTitle }}
+				</h2>
+				<p class="mt-2 text-sm text-pretty text-muted">{{ t.moveLead }}</p>
+			</div>
+			<button
+				type="button"
+				class="focus-ring grid size-10 shrink-0 place-items-center rounded-full bg-sunken"
+				(click)="requestClose()"
+				[disabled]="moving()"
+				[attr.aria-label]="t.close"
+			>
+				<app-icon name="close" class="size-5" />
+			</button>
+		</div>
+
+		<ul class="mt-4 max-h-36 overflow-y-auto rounded-2xl bg-sunken px-3 py-2 text-sm">
+			@for (item of rows; track item.key) {
+				<li class="truncate py-1">{{ item.name }}</li>
+			}
+		</ul>
+
+		<form class="mt-4" (submit)="submit($event)">
+			@if (single()) {
+				<label class="block">
+					<span class="label">{{ t.moveName }}</span>
+					<input
+						class="field"
+						name="name"
+						[value]="name()"
+						[disabled]="moving()"
+						(input)="onName($event)"
+						autocomplete="off"
+						spellcheck="false"
+					/>
+				</label>
+			}
+			<label class="mt-3 block">
+				<span class="label">{{ t.moveFolder }}</span>
+				<input
+					class="field font-mono"
+					name="folder"
+					[value]="folder()"
+					[disabled]="moving()"
+					(input)="onFolder($event)"
+					autocomplete="off"
+					spellcheck="false"
+				/>
+			</label>
+			<p class="mt-2 text-xs text-muted">{{ t.moveFolderHint }}</p>
+			@if (!moving()) {
+				<button type="submit" class="btn btn-primary mt-4">{{ t.moveStart }}</button>
+			}
+		</form>
+
+		@if (moving()) {
+			<p class="mt-4 text-sm font-semibold">{{ t.moving }}</p>
+			<div
+				class="mt-2 h-1.5 overflow-hidden rounded-full bg-sunken"
+				role="progressbar"
+				aria-valuemin="0"
+				aria-valuemax="100"
+				[attr.aria-valuenow]="total() > 0 ? (loaded() / total()) * 100 : 0"
+				[attr.aria-label]="t.moving"
+			>
+				@if (total() <= 0) {
+					<div class="loadbar h-full bg-accent"></div>
+				} @else {
+					<div
+						class="h-full rounded-full bg-accent"
+						[style.width.%]="(loaded() / total()) * 100"
+					></div>
+				}
+			</div>
+			<p class="mt-2 text-xs text-muted">
+				{{ total() > 0 ? progressLabel() : t.preparing }}
+			</p>
+			<p class="mt-1 text-xs text-muted">{{ t.moveHold }}</p>
+			<button type="button" class="btn btn-quiet mt-3" (click)="stopMove()">
+				{{ t.cancel }}
+			</button>
+		}
+
+		@if (demoNote() || error() || exists() || done()) {
+			<div #feedback>
+				@if (demoNote()) {
+					<p class="mt-3 text-sm text-muted" role="status">{{ t.moveDemo }}</p>
+				}
+				@if (done()) {
+					<p class="mt-3 text-sm text-ok" role="status">{{ t.moveDone }}</p>
+				}
+				@if (error(); as failure) {
+					<p class="mt-3 text-sm text-danger" role="alert">{{ failure }}</p>
+				}
+				@if (exists()) {
+					<p class="mt-3 text-sm text-danger" role="alert">{{ t.moveExists }}</p>
+					<button type="button" class="btn btn-quiet mt-3" (click)="submit($event, true)">
+						{{ t.moveReplace }}
+					</button>
+				}
+			</div>
+		}
+	</section>
+</div>

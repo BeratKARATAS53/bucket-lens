@@ -24,6 +24,7 @@ import {
 	messageForError,
 } from '../helpers/format';
 import { connectionTitle, objectUrl, providerLabelKey } from '../helpers/regions';
+import { moveCode, moveFailure, parentPrefix, usableName } from '../helpers/move';
 import { BucketEntry, ConnectionView, ObjectMeta, S3ErrorKind } from '../models/bucket';
 import { BucketService, COPY_LIMIT_BYTES } from '../services/bucket.service';
 import { DownloadNotice } from '../services/download-notice';
@@ -40,6 +41,8 @@ import { DEMO_MODE } from '../demo/demo';
 export class DetailDialog {
 	readonly entry = input.required<BucketEntry>();
 	readonly closed = output<void>();
+	readonly changed = output<void>();
+	readonly relocate = output<BucketEntry>();
 
 	protected readonly demo = inject(DEMO_MODE, { optional: true }) === true;
 	protected readonly i18n = inject(I18nService);
@@ -57,15 +60,21 @@ export class DetailDialog {
 	private readonly injector = inject(Injector);
 	private readonly panel = viewChild<ElementRef<HTMLElement>>('panel');
 	private readonly presignRoot = viewChild<ElementRef<HTMLElement>>('presignRoot');
+	private readonly moreRoot = viewChild<ElementRef<HTMLElement>>('moreRoot');
 	private readonly presignForm = viewChild<ElementRef<HTMLElement>>('presignForm');
 	private readonly presignFeedback = viewChild<ElementRef<HTMLElement>>('presignFeedback');
 	private readonly copyForm = viewChild<ElementRef<HTMLElement>>('copyForm');
 	private readonly copyFeedback = viewChild<ElementRef<HTMLElement>>('copyFeedback');
+	private readonly renameForm = viewChild<ElementRef<HTMLElement>>('renameForm');
+	private readonly renameFeedback = viewChild<ElementRef<HTMLElement>>('renameFeedback');
 	private copyTimer = 0;
 	private presignTimer = 0;
 	private copyTicket = 0;
 	private copyJob: string | null = null;
 	private copyHeld = false;
+	private renameTicket = 0;
+	private renameJob: string | null = null;
+	private renameHeld = false;
 
 	protected readonly durations = [5, 10, 15, 30, 60, 90, 120] as const;
 	protected readonly meta = signal<ObjectMeta | null>(null);
@@ -76,6 +85,7 @@ export class DetailDialog {
 	protected readonly copied = signal(false);
 	protected readonly copyFailed = signal(false);
 	protected readonly presignOpen = signal(false);
+	protected readonly moreOpen = signal(false);
 	protected readonly presignFor = signal<(typeof this.durations)[number]>(60);
 	protected readonly presigning = signal(false);
 	protected readonly presignUrl = signal<string | null>(null);
@@ -93,6 +103,12 @@ export class DetailDialog {
 	protected readonly copyExists = signal(false);
 	protected readonly copyDone = signal(false);
 	protected readonly copyDemo = signal(false);
+	protected readonly renameOpen = signal(false);
+	protected readonly renameText = signal('');
+	protected readonly renaming = signal(false);
+	protected readonly renameError = signal<string | null>(null);
+	protected readonly renameExists = signal(false);
+	protected readonly renameDemo = signal(false);
 
 	constructor() {
 		const destroyRef = inject(DestroyRef);
@@ -103,11 +119,15 @@ export class DetailDialog {
 			clearTimeout(this.copyTimer);
 			clearTimeout(this.presignTimer);
 			this.stopCopyJob(false);
+			this.stopRename(false);
 		});
 		afterNextRender(() => this.panel()?.nativeElement.focus());
 		effect(() => {
 			this.entry();
-			untracked(() => this.resetCopy());
+			untracked(() => {
+				this.resetCopy();
+				this.resetRename();
+			});
 		});
 		effect(() => {
 			const entry = this.entry();
@@ -132,7 +152,15 @@ export class DetailDialog {
 
 	@HostListener('document:keydown.escape')
 	protected onEscape(): void {
-		if (this.copying()) return;
+		if (this.copying() || this.renaming()) return;
+		if (this.moreOpen()) {
+			this.moreOpen.set(false);
+			return;
+		}
+		if (this.renameOpen()) {
+			this.renameOpen.set(false);
+			return;
+		}
 		if (this.copyOpen()) {
 			this.copyOpen.set(false);
 			return;
@@ -146,19 +174,26 @@ export class DetailDialog {
 	}
 
 	protected requestClose(): void {
-		if (this.copying()) return;
+		if (this.copying() || this.renaming()) return;
 
 		this.closed.emit();
 	}
 
 	@HostListener('document:click', ['$event'])
 	protected onDocumentClick(event: MouseEvent): void {
-		if (!this.presignOpen()) return;
+		if (!(event.target instanceof Node)) return;
 
-		const root = this.presignRoot()?.nativeElement;
-		if (event.target instanceof Node && root?.contains(event.target)) return;
-
-		this.presignOpen.set(false);
+		if (this.presignOpen()) {
+			const root = this.presignRoot()?.nativeElement;
+			const form = this.presignForm()?.nativeElement;
+			if (!root?.contains(event.target) && !form?.contains(event.target)) {
+				this.presignOpen.set(false);
+			}
+		}
+		if (this.moreOpen()) {
+			const root = this.moreRoot()?.nativeElement;
+			if (!root?.contains(event.target)) this.moreOpen.set(false);
+		}
 	}
 
 	protected isFtp(): boolean {
@@ -220,8 +255,13 @@ export class DetailDialog {
 	}
 
 	protected togglePresign(): void {
+		this.moreOpen.set(false);
 		this.presignOpen.update((open) => !open);
 		if (this.presignOpen()) this.reveal(this.presignForm);
+	}
+
+	protected toggleMore(): void {
+		this.moreOpen.update((open) => !open);
 	}
 
 	protected pickDuration(minutes: (typeof this.durations)[number]): void {
@@ -304,8 +344,10 @@ export class DetailDialog {
 	}
 
 	protected toggleCopy(): void {
-		if (this.copying()) return;
+		if (this.copying() || this.renaming()) return;
 
+		this.moreOpen.set(false);
+		this.renameOpen.set(false);
 		this.copyOpen.update((open) => !open);
 		if (!this.copyOpen()) return;
 
@@ -502,6 +544,7 @@ export class DetailDialog {
 		this.copied.set(false);
 		this.copyFailed.set(false);
 		this.presignOpen.set(false);
+		this.moreOpen.set(false);
 		this.presignUrl.set(null);
 		this.presignError.set(null);
 		this.presignCopied.set(false);
@@ -543,8 +586,142 @@ export class DetailDialog {
 		return this.downloading() || this.notice.busy();
 	}
 
+	protected toggleRename(): void {
+		if (this.renaming() || this.copying()) return;
+
+		this.moreOpen.set(false);
+		this.copyOpen.set(false);
+		this.renameOpen.update((open) => !open);
+		if (!this.renameOpen()) return;
+
+		if (!this.renameText()) this.renameText.set(this.entry().name);
+		this.reveal(this.renameForm);
+	}
+
+	protected onRename(event: Event): void {
+		if (!(event.target instanceof HTMLInputElement)) return;
+
+		this.renameText.set(event.target.value);
+		this.renameError.set(null);
+		this.renameExists.set(false);
+		this.renameDemo.set(false);
+	}
+
+	protected submitRename(event: Event, overwrite = false): void {
+		event.preventDefault();
+		void this.beginRename(overwrite);
+	}
+
+	protected askMove(): void {
+		if (this.copying() || this.renaming() || this.downloadBusy()) return;
+
+		this.moreOpen.set(false);
+		this.relocate.emit(this.entry());
+	}
+
+	private async beginRename(overwrite: boolean): Promise<void> {
+		if (this.renaming()) return;
+
+		this.renameError.set(null);
+		this.renameExists.set(false);
+		this.renameDemo.set(false);
+		const name = this.renameText().trim();
+		if (!usableName(name)) {
+			this.renameError.set(this.i18n.t().renameBadName);
+			this.reveal(this.renameFeedback);
+			return;
+		}
+		const to = `${parentPrefix(this.entry().key)}${name}`;
+		if (to === this.entry().key) {
+			this.renameError.set(this.i18n.t().moveSame);
+			this.reveal(this.renameFeedback);
+			return;
+		}
+		if (this.demo) {
+			this.renameDemo.set(true);
+			this.reveal(this.renameFeedback);
+			return;
+		}
+
+		const ticket = ++this.renameTicket;
+		this.renaming.set(true);
+		this.holdRename(true);
+		try {
+			const job = await this.bucket.startMove({
+				moves: [{ from: this.entry().key, to }],
+				overwrite,
+			});
+			if (ticket !== this.renameTicket) {
+				void this.bucket.cancelMove(job.id).catch(() => undefined);
+				return;
+			}
+
+			this.renameJob = job.id;
+			const result = await this.bucket.watchMove(
+				job.id,
+				() => undefined,
+				() => ticket !== this.renameTicket,
+			);
+			if (ticket !== this.renameTicket || !result) return;
+
+			this.renameJob = null;
+			this.renaming.set(false);
+			this.holdRename(false);
+			if (result.status === 'done') {
+				this.changed.emit();
+				return;
+			}
+
+			this.failRename(result.code);
+		} catch (error) {
+			if (ticket !== this.renameTicket) return;
+
+			this.renameJob = null;
+			this.renaming.set(false);
+			this.holdRename(false);
+			this.failRename(moveCode(error));
+		}
+	}
+
+	private failRename(code: string | null): void {
+		if (code === 'DestinationExists') this.renameExists.set(true);
+		else if (code && code !== 'Canceled')
+			this.renameError.set(moveFailure(code, this.i18n.t()));
+		if (this.renameExists() || this.renameError()) this.reveal(this.renameFeedback);
+	}
+
+	private stopRename(announce: boolean): void {
+		const id = this.renameJob;
+		this.renameTicket += 1;
+		this.renameJob = null;
+		this.renaming.set(false);
+		this.holdRename(false);
+		if (id) void this.bucket.cancelMove(id).catch(() => undefined);
+		if (!announce) return;
+
+		this.renameExists.set(false);
+		this.renameError.set(this.i18n.t().moveCanceled);
+	}
+
+	private holdRename(on: boolean): void {
+		if (on === this.renameHeld) return;
+
+		this.renameHeld = on;
+		if (on) this.notice.pin();
+		else this.notice.unpin();
+	}
+
+	private resetRename(): void {
+		this.renameOpen.set(false);
+		this.renameText.set('');
+		this.renameError.set(null);
+		this.renameExists.set(false);
+		this.renameDemo.set(false);
+		this.stopRename(false);
+	}
+
 	protected async download(): Promise<void> {
-		if (this.downloadBusy() || this.copying()) return;
+		if (this.downloadBusy() || this.copying() || this.renaming()) return;
 
 		this.downloadError.set(null);
 		if (this.demo) {

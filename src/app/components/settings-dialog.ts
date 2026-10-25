@@ -30,6 +30,7 @@ import {
 } from '../helpers/regions';
 import { ConnectionDraft, ConnectionView, S3Failure } from '../models/bucket';
 import { ConnectionService } from '../services/connection.service';
+import { DownloadDir } from '../services/download-dir';
 import { I18nService } from '../services/i18n.service';
 import { Icon } from './icon';
 
@@ -47,6 +48,7 @@ export class SettingsDialog {
 	protected readonly connectionMeta = connectionMeta;
 	protected readonly regions = computed(() => regionsFor(this.draft().provider));
 	protected readonly store = inject(ConnectionService);
+	protected readonly downloads = inject(DownloadDir);
 	private readonly panel = viewChild<ElementRef<HTMLElement>>('panel');
 	private readonly providerSelect = viewChild<ElementRef<HTMLSelectElement>>('providerSelect');
 	private readonly regionSelect = viewChild<ElementRef<HTMLSelectElement>>('regionSelect');
@@ -106,9 +108,14 @@ export class SettingsDialog {
 		});
 	}
 
+	protected dismiss(): void {
+		if (this.saving() || this.downloads.picking()) return;
+		this.closed.emit();
+	}
+
 	@HostListener('document:keydown.escape')
 	protected onEscape(): void {
-		if (this.saving()) return;
+		if (this.saving() || this.downloads.picking()) return;
 		if (this.screen() === 'form' && this.store.connections().length) {
 			this.back();
 			return;
@@ -349,6 +356,14 @@ export class SettingsDialog {
 		} finally {
 			if (this.alive) this.saving.set(false);
 		}
+	}
+
+	protected async pickFolder(): Promise<void> {
+		await this.downloads.choose();
+	}
+
+	protected async clearFolder(): Promise<void> {
+		await this.downloads.clear();
 	}
 
 	private patch(partial: Partial<ConnectionDraft>): void {

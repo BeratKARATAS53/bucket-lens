@@ -13,7 +13,10 @@
 		></div>
 	</div>
 
-	<header class="sticky top-0 z-20 border-b border-line bg-bg/85 backdrop-blur-md">
+	<header
+		#appHeader
+		class="sticky top-0 z-20 border-b border-line bg-bg/85 backdrop-blur-md"
+	>
 		<div class="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
 			<button
 				type="button"
@@ -208,7 +211,9 @@
 								<div class="h-2.5 w-12 animate-pulse rounded-full bg-line"></div>
 								<div class="mt-3 h-7 w-24 animate-pulse rounded-full bg-line"></div>
 								<div class="stats-meter mt-3">
-									<div class="h-full w-1/3 animate-pulse rounded-full bg-line"></div>
+									<div
+										class="h-full w-1/3 animate-pulse rounded-full bg-line"
+									></div>
 								</div>
 								<div class="mt-2 h-2 w-32 animate-pulse rounded-full bg-line"></div>
 							</div>
@@ -223,11 +228,19 @@
 								<div class="stats-meter" role="presentation">
 									<div
 										class="stats-meter-fill stats-meter-fill-count"
-										[style.width.%]="sharePercent(folder.fileCount, total.fileCount)"
+										[style.width.%]="
+											sharePercent(folder.fileCount, total.fileCount)
+										"
 									></div>
 								</div>
 								<p class="stats-hint">
-									{{ formatStatsShareCount(folder.fileCount, total.fileCount, lang) }}
+									{{
+										formatStatsShareCount(
+											folder.fileCount,
+											total.fileCount,
+											lang
+										)
+									}}
 								</p>
 							}
 						</div>
@@ -240,7 +253,9 @@
 								<div class="stats-meter" role="presentation">
 									<div
 										class="stats-meter-fill stats-meter-fill-size"
-										[style.width.%]="sharePercent(folder.totalBytes, total.totalBytes)"
+										[style.width.%]="
+											sharePercent(folder.totalBytes, total.totalBytes)
+										"
 									></div>
 								</div>
 								<p class="stats-hint">
@@ -272,7 +287,9 @@
 					}
 				</div>
 
-				<div class="flex flex-col gap-3 lg:flex-row lg:items-center">
+				<div
+					class="sticky top-(--app-header) z-10 -mx-4 flex flex-col gap-3 bg-bg/90 px-4 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 lg:flex-row lg:items-center"
+				>
 					<label class="relative min-w-0 flex-1">
 						<span class="sr-only">{{ t.searchPlaceholder }}</span>
 						<span
@@ -348,6 +365,41 @@
 						</button>
 					}
 				</div>
+
+				@if (picked().length) {
+					<div
+						class="flex flex-wrap items-center gap-2 rounded-2xl bg-raised px-3 py-2 ring-1 ring-line"
+					>
+						<span class="text-sm font-medium">{{ selectedLabel() }}</span>
+						<button
+							type="button"
+							class="btn btn-primary"
+							(click)="downloadPicked()"
+							[disabled]="pickedFiles() === 0 || notice.busy()"
+						>
+							<app-icon name="download" class="size-4" />
+							{{ t.downloadSelected }}
+						</button>
+						<button
+							type="button"
+							class="btn btn-quiet"
+							(click)="openMove()"
+							[disabled]="pickedEntries().length === 0 || notice.busy()"
+						>
+							<app-icon name="move" class="size-4" />
+							{{ t.move }}
+						</button>
+						<button type="button" class="btn btn-quiet" (click)="clearPick()">
+							{{ t.clearPick }}
+						</button>
+					</div>
+					@if (pickedFiles() === 0) {
+						<p class="text-xs text-muted">{{ t.downloadFolders }}</p>
+					}
+					@if (batchDemo()) {
+						<p class="text-sm text-muted" role="status">{{ t.downloadDemo }}</p>
+					}
+				}
 
 				<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
 					@if (scanning()) {
@@ -434,55 +486,101 @@
 							</div>
 						}
 						<div
-							class="hidden items-center px-3 py-2 text-xs font-medium text-muted md:grid md:grid-cols-[minmax(0,1fr)_7.5rem_13.5rem_7rem]"
+							class="hidden items-center gap-1 px-3 py-2 text-xs font-medium text-muted md:flex"
 						>
 							<button
 								type="button"
-								class="focus-ring flex items-center gap-1 rounded-md text-left"
-								(click)="toggleSort('name')"
+								class="focus-ring grid size-8 shrink-0 place-items-center"
+								(click)="toggleAll()"
+								[attr.aria-pressed]="allRenderedPicked()"
+								[attr.aria-label]="t.pickAll"
 							>
-								{{ t.sortName }}
-								@if (sortKey() === 'name') {
-									<app-icon
-										[name]="sortDir() === 'asc' ? 'chevronUp' : 'chevronDown'"
-										class="size-3.5"
-									/>
-								}
+								<span
+									class="grid size-5 place-items-center rounded-md ring-1 ring-line"
+									[class.bg-accent]="allRenderedPicked()"
+									[class.text-accent-ink]="allRenderedPicked()"
+								>
+									@if (allRenderedPicked()) {
+										<app-icon name="check" class="size-3.5" />
+									}
+								</span>
 							</button>
-							<button
-								type="button"
-								class="focus-ring flex items-center gap-1 rounded-md text-left"
-								(click)="toggleSort('size')"
+							<div
+								class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_7.5rem_13.5rem_7rem]"
 							>
-								{{ t.sortSize }}
-								@if (sortKey() === 'size') {
-									<app-icon
-										[name]="sortDir() === 'asc' ? 'chevronUp' : 'chevronDown'"
-										class="size-3.5"
-									/>
-								}
-							</button>
-							<button
-								type="button"
-								class="focus-ring flex items-center gap-1 rounded-md text-left"
-								(click)="toggleSort('modified')"
-							>
-								{{ t.sortModified }}
-								@if (sortKey() === 'modified') {
-									<app-icon
-										[name]="sortDir() === 'asc' ? 'chevronUp' : 'chevronDown'"
-										class="size-3.5"
-									/>
-								}
-							</button>
-							<span>{{ t.contentType }}</span>
+								<button
+									type="button"
+									class="focus-ring flex items-center gap-1 rounded-md text-left"
+									(click)="toggleSort('name')"
+								>
+									{{ t.sortName }}
+									@if (sortKey() === 'name') {
+										<app-icon
+											[name]="
+												sortDir() === 'asc' ? 'chevronUp' : 'chevronDown'
+											"
+											class="size-3.5"
+										/>
+									}
+								</button>
+								<button
+									type="button"
+									class="focus-ring flex items-center gap-1 rounded-md text-left"
+									(click)="toggleSort('size')"
+								>
+									{{ t.sortSize }}
+									@if (sortKey() === 'size') {
+										<app-icon
+											[name]="
+												sortDir() === 'asc' ? 'chevronUp' : 'chevronDown'
+											"
+											class="size-3.5"
+										/>
+									}
+								</button>
+								<button
+									type="button"
+									class="focus-ring flex items-center gap-1 rounded-md text-left"
+									(click)="toggleSort('modified')"
+								>
+									{{ t.sortModified }}
+									@if (sortKey() === 'modified') {
+										<app-icon
+											[name]="
+												sortDir() === 'asc' ? 'chevronUp' : 'chevronDown'
+											"
+											class="size-3.5"
+										/>
+									}
+								</button>
+								<span>{{ t.contentType }}</span>
+							</div>
 						</div>
 						<ul>
 							@for (entry of rendered(); track entry.key) {
-								<li class="border-t border-line first:border-t-0">
+								<li
+									class="flex items-center gap-1 border-t border-line px-3 py-3 transition first:border-t-0 hover:bg-sunken/80"
+								>
 									<button
 										type="button"
-										class="grid w-full min-w-0 grid-cols-1 items-center gap-1 px-3 py-3 text-left transition hover:bg-sunken/80 md:grid-cols-[minmax(0,1fr)_7.5rem_13.5rem_7rem] md:gap-0"
+										class="focus-ring grid size-8 shrink-0 place-items-center"
+										(click)="togglePick(entry, $event)"
+										[attr.aria-pressed]="isPicked(entry.key)"
+										[attr.aria-label]="t.pick + ' ' + rowLabel(entry)"
+									>
+										<span
+											class="grid size-5 place-items-center rounded-md ring-1 ring-line"
+											[class.bg-accent]="isPicked(entry.key)"
+											[class.text-accent-ink]="isPicked(entry.key)"
+										>
+											@if (isPicked(entry.key)) {
+												<app-icon name="check" class="size-3.5" />
+											}
+										</span>
+									</button>
+									<button
+										type="button"
+										class="grid min-w-0 flex-1 grid-cols-1 items-center gap-1 text-left md:grid-cols-[minmax(0,1fr)_7.5rem_13.5rem_7rem] md:gap-0"
 										(click)="open(entry)"
 									>
 										<span class="flex min-w-0 items-center gap-3">
@@ -600,63 +698,126 @@
 	</div>
 </ng-template>
 
-@if (notice.toast(); as item) {
-	<div
-		class="fixed top-20 right-4 z-50 w-[min(22rem,calc(100vw-2rem))] rounded-2xl bg-raised p-3 text-ink shadow-2xl ring-1 ring-line"
-		role="status"
-		aria-live="polite"
-	>
-		<div class="flex items-start gap-3">
-			<span
-				class="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent"
+@if (statsSlow() || notice.toast()) {
+	<div class="fixed top-20 right-4 z-50 flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-3">
+		@if (statsSlow()) {
+			<div
+				class="rounded-2xl bg-raised p-3 text-ink shadow-2xl ring-1 ring-line"
+				role="status"
 			>
-				<app-icon
-					[name]="
-						item.phase === 'done'
-							? 'check'
-							: item.phase === 'error'
-								? 'alert'
-								: 'download'
-					"
-					class="size-5"
-				/>
-			</span>
-			<div class="min-w-0 flex-1">
-				<p class="truncate text-sm font-medium">{{ item.name }}</p>
-				<p class="mt-0.5 text-xs text-muted">
-					@if (item.phase === 'active') {
-						{{ formatBytes(item.loaded, lang) }} / {{ formatBytes(item.total, lang) }}
-					} @else if (item.phase === 'done') {
-						{{ t.downloadDone }}
-					} @else {
-						{{ messageForError(item.error ?? 'generic', t) }}
-					}
-				</p>
-				<div
-					class="mt-2 h-1.5 overflow-hidden rounded-full bg-sunken"
-					role="progressbar"
-					aria-valuemin="0"
-					aria-valuemax="100"
-					[attr.aria-valuenow]="downloadPercent(item)"
-					[attr.aria-label]="item.name"
-				>
-					@if (item.phase === 'active' && item.total <= 0) {
-						<div class="loadbar h-full bg-accent"></div>
-					} @else {
-						<div
-							class="h-full rounded-full"
-							[class.bg-accent]="item.phase === 'active'"
-							[class.bg-ok]="item.phase === 'done'"
-							[class.bg-danger]="item.phase === 'error'"
-							[style.width.%]="item.phase === 'error' ? 100 : downloadPercent(item)"
-						></div>
-					}
+				<div class="flex items-start gap-3">
+					<span
+						class="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent"
+					>
+						<app-icon name="folder" class="size-5" />
+					</span>
+					<div class="min-w-0 flex-1">
+						<p class="text-sm font-medium">{{ t.statsSlowTitle }}</p>
+						<p class="mt-0.5 text-xs text-pretty text-muted">{{ t.statsSlow }}</p>
+					</div>
+					<button
+						type="button"
+						class="focus-ring grid size-8 shrink-0 place-items-center rounded-full"
+						(click)="dismissStatsSlow()"
+						[attr.aria-label]="t.close"
+					>
+						<app-icon name="close" class="size-4" />
+					</button>
 				</div>
-				@if (item.phase === 'active') {
-					<p class="mt-2 text-xs text-muted">{{ t.downloadHold }}</p>
-				}
 			</div>
-		</div>
+		}
+		@if (notice.toast(); as item) {
+			<div
+				class="rounded-2xl bg-raised p-3 text-ink shadow-2xl ring-1 ring-line"
+				role="status"
+				aria-live="polite"
+			>
+				<div class="flex items-start gap-3">
+					<span
+						class="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent"
+					>
+						<app-icon
+							[name]="
+								item.phase === 'done'
+									? 'check'
+									: item.phase === 'error'
+										? 'alert'
+										: 'download'
+							"
+							class="size-5"
+						/>
+					</span>
+					<div class="min-w-0 flex-1">
+						<div class="flex items-start justify-between gap-3">
+							<p class="min-w-0 truncate text-sm font-medium">{{ item.name }}</p>
+							@if (item.phase === 'active') {
+								<button
+									type="button"
+									class="shrink-0 text-right text-xs font-semibold text-accent"
+									(click)="notice.askCancel()"
+								>
+									{{
+										item.confirming ? t.downloadCancelConfirm : t.downloadCancel
+									}}
+								</button>
+							}
+						</div>
+						<p class="mt-0.5 text-xs text-muted">
+							@if (item.phase === 'active' && item.stage === 'save') {
+								{{ t.downloadSaving }}
+							} @else if (item.phase === 'active' && item.stage === 'pack') {
+								{{ t.zipping }}
+								@if (item.total > 0) {
+									· {{ formatBytes(item.loaded, lang) }} /
+									{{ formatBytes(item.total, lang) }}
+								}
+							} @else if (item.phase === 'active' && item.batch) {
+								{{
+									t.downloadBatch
+										.replace('{current}', '' + item.index)
+										.replace('{total}', '' + item.total)
+								}}
+							} @else if (item.phase === 'active') {
+								{{ formatBytes(item.loaded, lang) }} /
+								{{ formatBytes(item.total, lang) }}
+							} @else if (item.phase === 'done') {
+								{{ t.downloadDone }}
+							} @else {
+								{{ messageForError(item.error ?? 'generic', t) }}
+							}
+						</p>
+						<div
+							class="mt-2 h-1.5 overflow-hidden rounded-full bg-sunken"
+							role="progressbar"
+							aria-valuemin="0"
+							aria-valuemax="100"
+							[attr.aria-valuenow]="downloadPercent(item)"
+							[attr.aria-label]="item.name"
+						>
+							@if (
+								item.phase === 'active' &&
+								(item.stage === 'save' ? item.saveTotal <= 0 : item.total <= 0)
+							) {
+								<div class="loadbar h-full bg-accent"></div>
+							} @else {
+								<div
+									class="h-full rounded-full"
+									[class.bg-accent]="item.phase === 'active'"
+									[class.bg-ok]="item.phase === 'done'"
+									[class.bg-danger]="item.phase === 'error'"
+									[style.width.%]="
+										item.phase === 'error' ? 100 : downloadPercent(item)
+									"
+								></div>
+							}
+						</div>
+						@if (item.phase === 'active') {
+							<p class="mt-2 text-xs text-muted">{{ t.downloadHold }}</p>
+						}
+					</div>
+				</div>
+			</div>
+		}
 	</div>
 }
 @if (dragging() && !uploadOpen()) {
@@ -683,5 +844,17 @@
 	<app-settings-dialog (closed)="settingsOpen.set(false)" />
 }
 @if (selected(); as file) {
-	<app-detail-dialog [entry]="file" (closed)="selected.set(null)" />
+	<app-detail-dialog
+		[entry]="file"
+		(closed)="selected.set(null)"
+		(changed)="onEntriesChanged()"
+		(relocate)="openMove([$event])"
+	/>
+}
+@if (moveItems(); as moving) {
+	<app-move-dialog
+		[items]="moving"
+		(closed)="moveItems.set(null)"
+		(finished)="onEntriesChanged()"
+	/>
 }

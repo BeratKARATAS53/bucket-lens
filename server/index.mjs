@@ -8,6 +8,7 @@ import { RequestError } from './request-error.mjs';
 import { serveStatic } from './static.mjs';
 import { createConnectionStore, defaultConnectionPath, publicStore } from './store.mjs';
 import { copyBetween as copyObjects, createCopyRunner } from './copy.mjs';
+import { createMoveRunner, MOVE_ITEM_LIMIT, moveBatch } from './move.mjs';
 import {
 	headObject,
 	isObjectKey,
@@ -19,6 +20,7 @@ import {
 	searchObjects,
 } from './s3.mjs';
 import { checkForUpdate, lookupGitHubRelease, readAppVersion } from './update.mjs';
+import { createZipRunner } from './zip.mjs';
 
 export function startServer({
 	port = 4215,
@@ -29,12 +31,15 @@ export function startServer({
 	version = readAppVersion(),
 	releaseLookup = lookupGitHubRelease,
 	copyBetween = null,
+	moveBetween = null,
 } = {}) {
 	const store = createConnectionStore({
 		filePath: dataDir ? join(dataDir, 'connection.json') : defaultConnectionPath(),
 		...(keystore ? { keystore } : {}),
 	});
 	const copies = createCopyRunner(copyBetween ?? copyObjects);
+	const moves = createMoveRunner(moveBetween ?? moveBatch);
+	const zips = createZipRunner();
 	const server = createServer(async (req, res) => {
 		try {
 			const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -208,6 +213,82 @@ export function startServer({
 						sourceKey,
 						destinationKey,
 						overwrite: body.overwrite === true,
+					}),
+				);
+				return;
+			}
+			if (
+				url.pathname === '/api/objects/move' &&
+				(req.method === 'GET' || req.method === 'DELETE')
+			) {
+				const job =
+					req.method === 'DELETE'
+						? moves.cancel(url.searchParams.get('id'))
+						: moves.get(url.searchParams.get('id'));
+				if (!job) {
+					send(res, 404, { code: 'NotFound', message: 'Move was not found' });
+					return;
+				}
+
+				send(res, 200, job);
+				return;
+			}
+			if (req.method === 'POST' && url.pathname === '/api/objects/move') {
+				const body = await readBody(req, 256 * 1024);
+				const planned = moveRequests(body.moves);
+				send(
+					res,
+					202,
+					moves.start({
+						connection: await requireConnection(store),
+						moves: planned,
+						overwrite: body.overwrite === true,
+					}),
+				);
+				return;
+			}
+			if (req.method === 'GET' && url.pathname === '/api/objects/zip/file') {
+				const opened = zips.open(url.searchParams.get('id'));
+				if (!opened) {
+					send(res, 404, { code: 'NotFound', message: 'Archive was not found' });
+					return;
+				}
+				res.writeHead(200, {
+					'content-type': 'application/zip',
+					'content-disposition': attachmentName(opened.name),
+					'content-length': String(opened.bytes),
+					'cache-control': 'no-store',
+				});
+				opened.stream.pipe(res);
+				res.on('close', () => {
+					void zips.release(url.searchParams.get('id'));
+				});
+				return;
+			}
+			if (
+				url.pathname === '/api/objects/zip' &&
+				(req.method === 'GET' || req.method === 'DELETE')
+			) {
+				const job =
+					req.method === 'DELETE'
+						? zips.cancel(url.searchParams.get('id'))
+						: zips.get(url.searchParams.get('id'));
+				if (!job) {
+					send(res, 404, { code: 'NotFound', message: 'Archive was not found' });
+					return;
+				}
+				send(res, 200, job);
+				return;
+			}
+			if (req.method === 'POST' && url.pathname === '/api/objects/zip') {
+				const body = await readBody(req, 256 * 1024);
+				send(
+					res,
+					202,
+					zips.start({
+						connection: await requireConnection(store),
+						files: Array.isArray(body.files) ? body.files : [],
+						name: body.name,
 					}),
 				);
 				return;
@@ -414,13 +495,26 @@ function send(res, status, body) {
 	res.end(JSON.stringify(body));
 }
 
-function readBody(req) {
+function moveRequests(value) {
+	if (!Array.isArray(value) || value.length === 0) {
+		throw new HttpError(400, 'MissingKey', 'key is required');
+	}
+	if (value.length > MOVE_ITEM_LIMIT) {
+		throw new HttpError(413, 'TooMany', 'Too many files to move at once');
+	}
+	return value.map((item) => ({
+		from: cleanKey(item?.from),
+		to: cleanKey(item?.to),
+	}));
+}
+
+function readBody(req, limit = 65536) {
 	return new Promise((resolvePromise, reject) => {
 		const chunks = [];
 		let size = 0;
 		req.on('data', (chunk) => {
 			size += chunk.length;
-			if (size > 65536) {
+			if (size > limit) {
 				reject(new HttpError(413, 'BodyTooLarge', 'Request body is too large'));
 				req.destroy();
 				return;

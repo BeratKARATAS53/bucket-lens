@@ -10,6 +10,7 @@ import {
 	probeFtpRead,
 	putFtp,
 	removeFtp,
+	renameFtp,
 } from './ftp.mjs';
 
 test('ftp host, port, and folder are normalized', () => {
@@ -153,6 +154,46 @@ test('ftp upload rejects a path that leaves the folder', async () => {
 			}),
 		(error) => error.code === 'InvalidKey',
 	);
+});
+
+test('ftp rename creates the parent folder and then renames', async () => {
+	const calls = [];
+	await renameFtp(connection(), 'a.txt', 'docs/b.txt', async () => ({
+		async ensureDir(path) {
+			calls.push(['dir', path]);
+		},
+		async rename(from, to) {
+			calls.push(['rename', from, to]);
+		},
+		close() {},
+	}));
+	assert.deepEqual(calls, [
+		['dir', 'docs'],
+		['rename', 'a.txt', 'docs/b.txt'],
+	]);
+});
+
+test('ftp rename removes the destination when replacing', async () => {
+	const calls = [];
+	await renameFtp(
+		connection(),
+		'a.txt',
+		'b.txt',
+		async () => ({
+			async remove(path) {
+				calls.push(['remove', path]);
+			},
+			async rename(from, to) {
+				calls.push(['rename', from, to]);
+			},
+			close() {},
+		}),
+		{ overwrite: true },
+	);
+	assert.deepEqual(calls, [
+		['remove', 'b.txt'],
+		['rename', 'a.txt', 'b.txt'],
+	]);
 });
 
 test('a path that leaves the ftp folder is rejected', async () => {

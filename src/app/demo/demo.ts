@@ -142,6 +142,18 @@ export class DemoBucketService extends BucketService {
 		return Promise.resolve();
 	}
 
+	override async startMove(): Promise<never> {
+		throw new Error('demo');
+	}
+
+	override async moveStatus(): Promise<never> {
+		throw new Error('demo');
+	}
+
+	override async cancelMove(): Promise<void> {
+		return Promise.resolve();
+	}
+
 	override async exists(key: string): Promise<boolean> {
 		return files.some((item) => item.key === key);
 	}

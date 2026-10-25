@@ -3,6 +3,7 @@ import { isAxiosError } from 'axios';
 import { Lang } from '../helpers/i18n';
 import { BucketStats, KindFilter, ListPage, ObjectMeta } from '../models/bucket';
 import { api } from './api';
+import { saveBlob } from './desktop';
 
 export interface PresignLink {
 	url: string;
@@ -24,6 +25,35 @@ export interface CopyJob {
 	key: string;
 	code: string | null;
 	method: 'server' | 'stream' | null;
+}
+
+export interface MovePair {
+	from: string;
+	to: string;
+}
+
+export interface MoveRequest {
+	moves: MovePair[];
+	overwrite?: boolean;
+}
+
+export interface MoveJob {
+	id: string;
+	status: 'checking' | 'moving' | 'done' | 'error';
+	loaded: number;
+	total: number;
+	key: string;
+	code: string | null;
+}
+
+export interface ZipJob {
+	id: string;
+	status: 'packing' | 'ready' | 'error';
+	loaded: number;
+	total: number;
+	name: string;
+	code: string | null;
+	bytes: number;
 }
 
 export const COPY_LIMIT_BYTES = 1024 * 1024 * 1024;
@@ -115,6 +145,38 @@ export class BucketService {
 		await api.delete('/objects/copy', { params: { id } });
 	}
 
+	async startMove(request: MoveRequest): Promise<MoveJob> {
+		const { data } = await api.post<MoveJob>('/objects/move', request);
+		return data;
+	}
+
+	async moveStatus(id: string): Promise<MoveJob> {
+		const { data } = await api.get<MoveJob>('/objects/move', { params: { id } });
+		return data;
+	}
+
+	async cancelMove(id: string): Promise<void> {
+		await api.delete('/objects/move', { params: { id } });
+	}
+
+	async watchMove(
+		id: string,
+		onUpdate: (job: MoveJob) => void,
+		stopped: () => boolean,
+	): Promise<MoveJob | null> {
+		for (;;) {
+			if (stopped()) return null;
+
+			const job = await this.moveStatus(id);
+			if (stopped()) return null;
+
+			onUpdate(job);
+			if (job.status === 'done' || job.status === 'error') return job;
+
+			await wait(400);
+		}
+	}
+
 	async presign(key: string, minutes: number): Promise<PresignLink> {
 		const { data } = await api.get<PresignLink>('/objects/presign', {
 			params: { key, minutes },
@@ -122,25 +184,63 @@ export class BucketService {
 		return data;
 	}
 
-	async download(
-		key: string,
+	async startZip(
+		files: { key: string; size: number | null }[],
+		name: string,
+		signal?: AbortSignal,
+	): Promise<ZipJob> {
+		const { data } = await api.post<ZipJob>('/objects/zip', { files, name }, { signal });
+		return data;
+	}
+
+	async zipStatus(id: string): Promise<ZipJob> {
+		const { data } = await api.get<ZipJob>('/objects/zip', { params: { id } });
+		return data;
+	}
+
+	async cancelZip(id: string): Promise<void> {
+		await api.delete('/objects/zip', { params: { id } });
+	}
+
+	async downloadZip(
+		id: string,
 		filename: string,
 		onProgress?: (loaded: number, total: number) => void,
+		onSave?: (loaded: number, total: number) => void,
+		signal?: AbortSignal,
 	): Promise<void> {
-		const response = await api.get<Blob>('/objects/download', {
-			params: { key },
+		const response = await api.get<Blob>('/objects/zip/file', {
+			params: { id },
 			responseType: 'blob',
+			signal,
 			onDownloadProgress: (event) => {
 				onProgress?.(event.loaded, event.total ?? 0);
 			},
 		});
-		const url = URL.createObjectURL(response.data);
-		const link = document.createElement('a');
-		link.href = url;
-		link.download = filename;
-		document.body.appendChild(link);
-		link.click();
-		link.remove();
-		window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+		await saveBlob(response.data, filename, onSave, signal);
 	}
+
+	async download(
+		key: string,
+		filename: string,
+		onProgress?: (loaded: number, total: number) => void,
+		onSave?: (loaded: number, total: number) => void,
+		signal?: AbortSignal,
+	): Promise<void> {
+		const response = await api.get<Blob>('/objects/download', {
+			params: { key },
+			responseType: 'blob',
+			signal,
+			onDownloadProgress: (event) => {
+				onProgress?.(event.loaded, event.total ?? 0);
+			},
+		});
+		await saveBlob(response.data, filename, onSave, signal);
+	}
+}
+
+function wait(ms: number): Promise<void> {
+	return new Promise((resolve) => {
+		window.setTimeout(resolve, ms);
+	});
 }

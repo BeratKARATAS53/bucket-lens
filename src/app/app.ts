@@ -11,6 +11,7 @@ import {
 	untracked,
 	viewChild,
 } from '@angular/core';
+import { Title } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import { isCancel } from 'axios';
 import { readStorage, writeStorage } from './helpers/browser-storage';
@@ -33,11 +34,12 @@ import { connectionMeta, connectionTitle, providerLabelKey } from './helpers/reg
 import { BucketEntry, BucketStats, KindFilter, S3Failure, SortKey } from './models/bucket';
 import { DetailDialog } from './components/detail-dialog';
 import { Icon, iconForEntry } from './components/icon';
+import { MoveDialog } from './components/move-dialog';
 import { SettingsDialog } from './components/settings-dialog';
 import { UploadDialog } from './components/upload-dialog';
 import { api } from './services/api';
 import { BucketService } from './services/bucket.service';
-import { DownloadNotice, downloadPercent } from './services/download-notice';
+import { DownloadNotice, archiveFileName, downloadPercent } from './services/download-notice';
 import { ConnectionService } from './services/connection.service';
 import { I18nService } from './services/i18n.service';
 import { ThemeService } from './services/theme.service';
@@ -45,7 +47,7 @@ import { DEMO_MODE } from './demo/demo';
 
 @Component({
 	selector: 'app-browser',
-	imports: [NgTemplateOutlet, Icon, SettingsDialog, DetailDialog, UploadDialog],
+	imports: [NgTemplateOutlet, Icon, SettingsDialog, DetailDialog, UploadDialog, MoveDialog],
 	templateUrl: './app.html',
 	styleUrl: './app.css',
 })
@@ -84,6 +86,9 @@ export class App {
 
 	protected readonly settingsOpen = signal(false);
 	protected readonly uploadOpen = signal(false);
+	protected readonly moveItems = signal<BucketEntry[] | null>(null);
+	protected readonly picked = signal<string[]>([]);
+	protected readonly batchDemo = signal(false);
 	protected readonly uploadBatch = signal(0);
 	protected readonly uploadFiles = signal<File[]>([]);
 	protected readonly dragging = signal(false);
@@ -105,6 +110,7 @@ export class App {
 	protected readonly folderStats = signal<BucketStats | null>(null);
 	protected readonly bucketStats = signal<BucketStats | null>(null);
 	protected readonly statsLoading = signal(false);
+	protected readonly statsSlow = signal(false);
 
 	private readonly appliedQuery = signal('');
 	protected readonly searchMode = computed(() =>
@@ -149,19 +155,50 @@ export class App {
 		);
 	});
 	protected readonly rendered = computed(() => this.visible().slice(0, this.shown()));
+	protected readonly pickedEntries = computed(() => {
+		const keys = new Set(this.picked());
+		return this.entries().filter((entry) => keys.has(entry.key));
+	});
+	protected readonly pickedFiles = computed(
+		() => this.pickedEntries().filter((entry) => entry.kind === 'file').length,
+	);
+	protected readonly allRenderedPicked = computed(() => {
+		const keys = new Set(this.picked());
+		const rows = this.rendered();
+		return rows.length > 0 && rows.every((entry) => keys.has(entry.key));
+	});
 
 	private readonly bucket = inject(BucketService);
+	private readonly appHeader = viewChild<ElementRef<HTMLElement>>('appHeader');
 	private readonly searchBox = viewChild<ElementRef<HTMLInputElement>>('searchBox');
 	private generation = 0;
 	private listAbort: AbortController | null = null;
 	private statsAbort: AbortController | null = null;
 	private statsGeneration = 0;
+	private statsSlowTimer = 0;
 	private bucketStatsFor: string | null = null;
 	private queryTimer: ReturnType<typeof setTimeout> | null = null;
 	private uploadRefresh: ReturnType<typeof setTimeout> | null = null;
+	private pickAnchor: string | null = null;
 	private activeConnectionId: string | null | undefined = undefined;
 
 	constructor() {
+		const title = inject(Title);
+		effect(() => title.setTitle(this.i18n.t().appTitle));
+		effect((onCleanup) => {
+			const header = this.appHeader()?.nativeElement;
+			if (!header || typeof ResizeObserver === 'undefined') return;
+
+			const root = header.ownerDocument.documentElement;
+			const apply = (): void => {
+				root.style.setProperty('--app-header', `${header.offsetHeight}px`);
+			};
+			apply();
+			const observer = new ResizeObserver(apply);
+			observer.observe(header);
+			onCleanup(() => observer.disconnect());
+		});
+
 		if (!this.demo && !isDesktopShell()) {
 			void inject(Router).navigateByUrl('/demo', { replaceUrl: true });
 			return;
@@ -170,7 +207,8 @@ export class App {
 		void this.store.load();
 		if (!this.demo) void this.lookForUpdate();
 		effect(() => {
-			const locked = this.settingsOpen() || this.selected() || this.uploadOpen();
+			const locked =
+				this.settingsOpen() || this.selected() || this.uploadOpen() || this.moveItems();
 			document.body.style.overflow = locked ? 'hidden' : '';
 		});
 		effect(() => {
@@ -187,6 +225,9 @@ export class App {
 				this.kind.set('all');
 				this.uploadOpen.set(false);
 				this.dragging.set(false);
+				this.picked.set([]);
+				this.moveItems.set(null);
+				this.batchDemo.set(false);
 				this.folderStats.set(null);
 				this.bucketStats.set(null);
 				this.bucketStatsFor = null;
@@ -223,7 +264,7 @@ export class App {
 	@HostListener('document:keydown', ['$event'])
 	protected onKeydown(event: KeyboardEvent): void {
 		if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
-		if (this.settingsOpen() || this.selected() || this.uploadOpen()) return;
+		if (this.settingsOpen() || this.selected() || this.uploadOpen() || this.moveItems()) return;
 
 		const target = event.target;
 		if (
@@ -275,6 +316,9 @@ export class App {
 	}
 
 	protected goTo(prefix: string): void {
+		this.picked.set([]);
+		this.pickAnchor = null;
+		this.batchDemo.set(false);
 		this.query.set('');
 		this.includeSubfolders.set(false);
 		this.kind.set('all');
@@ -285,6 +329,91 @@ export class App {
 		const parts = this.prefix().split('/').filter(Boolean);
 		parts.pop();
 		this.goTo(parts.length ? `${parts.join('/')}/` : '');
+	}
+
+	protected isPicked(key: string): boolean {
+		return this.picked().includes(key);
+	}
+
+	protected selectedLabel(): string {
+		return this.i18n.t().selectedCount.replace('{count}', String(this.picked().length));
+	}
+
+	protected togglePick(entry: BucketEntry, event: MouseEvent): void {
+		event.stopPropagation();
+		event.preventDefault();
+		this.batchDemo.set(false);
+		const rows = this.rendered();
+		if (event.shiftKey && this.pickAnchor) {
+			const start = rows.findIndex((item) => item.key === this.pickAnchor);
+			const end = rows.findIndex((item) => item.key === entry.key);
+			if (start >= 0 && end >= 0) {
+				const [from, to] = start < end ? [start, end] : [end, start];
+				const range = rows.slice(from, to + 1).map((item) => item.key);
+				this.picked.update((keys) => [...new Set([...keys, ...range])]);
+				this.pickAnchor = entry.key;
+				return;
+			}
+		}
+		this.pickAnchor = entry.key;
+		this.picked.update((keys) =>
+			keys.includes(entry.key)
+				? keys.filter((key) => key !== entry.key)
+				: [...keys, entry.key],
+		);
+	}
+
+	protected toggleAll(): void {
+		const rows = this.rendered();
+		this.batchDemo.set(false);
+		if (this.allRenderedPicked()) {
+			const hide = new Set(rows.map((entry) => entry.key));
+			this.picked.update((keys) => keys.filter((key) => !hide.has(key)));
+			return;
+		}
+
+		this.picked.update((keys) => [...new Set([...keys, ...rows.map((entry) => entry.key)])]);
+	}
+
+	protected clearPick(): void {
+		this.picked.set([]);
+		this.pickAnchor = null;
+		this.batchDemo.set(false);
+	}
+
+	protected openMove(entries = this.pickedEntries()): void {
+		if (!entries.length || this.notice.busy()) return;
+
+		this.batchDemo.set(false);
+		this.selected.set(null);
+		this.moveItems.set(entries);
+	}
+
+	protected onEntriesChanged(): void {
+		this.moveItems.set(null);
+		this.selected.set(null);
+		this.clearPick();
+		this.refresh();
+	}
+
+	protected async downloadPicked(): Promise<void> {
+		const files = this.pickedEntries().filter((entry) => entry.kind === 'file');
+		if (!files.length || this.notice.busy()) return;
+
+		this.batchDemo.set(false);
+		if (this.demo) {
+			this.batchDemo.set(true);
+			return;
+		}
+
+		try {
+			await this.notice.saveAll(
+				files.map((entry) => ({ key: entry.key, filename: entry.name, size: entry.size })),
+				archiveFileName(this.store.config()?.bucket ?? '', this.prefix()),
+			);
+		} catch {
+			/* The toast already reports the failed file. */
+		}
 	}
 
 	protected open(entry: BucketEntry): void {
@@ -349,11 +478,7 @@ export class App {
 	protected refresh(): void {
 		this.bucketStatsFor = null;
 		void this.reload(true);
-		void this.refreshStats(
-			this.prefix(),
-			this.store.config()?.id ?? null,
-			this.store.ready(),
-		);
+		void this.refreshStats(this.prefix(), this.store.config()?.id ?? null, this.store.ready());
 	}
 
 	protected openUpload(): void {
@@ -366,7 +491,11 @@ export class App {
 			this.uploadRefresh = null;
 			this.bucketStatsFor = null;
 			void this.reload(true);
-			void this.refreshStats(this.prefix(), this.store.config()?.id ?? null, this.store.ready());
+			void this.refreshStats(
+				this.prefix(),
+				this.store.config()?.id ?? null,
+				this.store.ready(),
+			);
 		}, 400);
 	}
 
@@ -440,6 +569,7 @@ export class App {
 			this.folderStats.set(null);
 			this.bucketStats.set(null);
 			this.statsLoading.set(false);
+			this.clearStatsSlow();
 			return;
 		}
 
@@ -449,6 +579,7 @@ export class App {
 		this.statsAbort = abort;
 		this.statsLoading.set(true);
 		this.folderStats.set(null);
+		this.armStatsSlow(id);
 
 		try {
 			const folder = await this.bucket.stats(prefix, abort.signal);
@@ -467,8 +598,28 @@ export class App {
 
 			this.folderStats.set(null);
 		} finally {
-			if (id === this.statsGeneration) this.statsLoading.set(false);
+			if (id === this.statsGeneration) {
+				this.statsLoading.set(false);
+				this.clearStatsSlow();
+			}
 		}
+	}
+
+	private armStatsSlow(id: number): void {
+		this.clearStatsSlow();
+		this.statsSlowTimer = window.setTimeout(() => {
+			if (id === this.statsGeneration) this.statsSlow.set(true);
+		}, 10_000);
+	}
+
+	protected dismissStatsSlow(): void {
+		this.statsSlow.set(false);
+	}
+
+	private clearStatsSlow(): void {
+		window.clearTimeout(this.statsSlowTimer);
+		this.statsSlowTimer = 0;
+		this.statsSlow.set(false);
 	}
 
 	private async reload(reset: boolean): Promise<void> {

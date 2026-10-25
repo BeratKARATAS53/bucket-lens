@@ -118,32 +118,78 @@
 			</p>
 		}
 
-		<div #presignRoot class="mt-5">
-			<div class="flex flex-wrap gap-2">
+		<div class="mt-5">
+			<div class="flex flex-wrap items-center gap-2">
 				<button
 					type="button"
 					class="btn btn-primary"
 					(click)="download()"
-					[disabled]="downloadBusy() || copying()"
+					[disabled]="downloadBusy() || copying() || renaming()"
 				>
 					<app-icon name="download" class="size-4" />
 					{{ downloadBusy() ? t.preparing : t.download }}
 				</button>
 				@if (!isFtp()) {
-					<button type="button" class="btn btn-quiet" (click)="togglePresign()">
-						<app-icon name="link" class="size-4" />
-						{{ t.presign }}
-					</button>
+					<div #presignRoot>
+						<button type="button" class="btn btn-quiet" (click)="togglePresign()">
+							<app-icon name="link" class="size-4" />
+							{{ t.presign }}
+						</button>
+					</div>
 				}
-				<button
-					type="button"
-					class="btn btn-quiet"
-					(click)="toggleCopy()"
-					[disabled]="copying() || downloadBusy()"
-				>
-					<app-icon name="copy" class="size-4" />
-					{{ copying() ? t.copying : t.copyTo }}
-				</button>
+				<div #moreRoot class="relative">
+					<button
+						type="button"
+						class="btn btn-quiet"
+						(click)="toggleMore()"
+						[attr.aria-expanded]="moreOpen()"
+						aria-haspopup="menu"
+					>
+						{{ t.moreActions }}
+						<app-icon
+							name="chevronDown"
+							class="size-4 transition-transform"
+							[class.rotate-180]="moreOpen()"
+						/>
+					</button>
+					@if (moreOpen()) {
+						<div
+							class="absolute right-0 bottom-full z-30 mb-2 w-56 rounded-2xl bg-raised p-1.5 shadow-2xl ring-1 ring-line"
+							role="menu"
+						>
+							<button
+								type="button"
+								class="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-sunken disabled:opacity-50"
+								role="menuitem"
+								(click)="toggleRename()"
+								[disabled]="copying() || renaming() || downloadBusy()"
+							>
+								<app-icon name="pencil" class="size-4" />
+								{{ renaming() ? t.renaming : t.rename }}
+							</button>
+							<button
+								type="button"
+								class="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-sunken disabled:opacity-50"
+								role="menuitem"
+								(click)="askMove()"
+								[disabled]="copying() || renaming() || downloadBusy()"
+							>
+								<app-icon name="move" class="size-4" />
+								{{ t.move }}
+							</button>
+							<button
+								type="button"
+								class="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-sunken disabled:opacity-50"
+								role="menuitem"
+								(click)="toggleCopy()"
+								[disabled]="copying() || renaming() || downloadBusy()"
+							>
+								<app-icon name="copy" class="size-4" />
+								{{ copying() ? t.copying : t.copyTo }}
+							</button>
+						</div>
+					}
+				</div>
 			</div>
 			@if (!isFtp() && presignOpen()) {
 				<form
@@ -219,6 +265,62 @@
 				</form>
 			}
 		</div>
+
+		@if (renameOpen()) {
+			<form
+				#renameForm
+				class="rise mt-3 rounded-2xl bg-sunken p-3"
+				(submit)="submitRename($event)"
+			>
+				<p class="text-sm font-semibold">{{ t.rename }}</p>
+				<p class="mt-1 text-xs leading-5 text-muted">{{ t.renameLead }}</p>
+				<label class="mt-3 block">
+					<span class="label">{{ t.moveName }}</span>
+					<input
+						class="field"
+						name="name"
+						[value]="renameText()"
+						[disabled]="renaming()"
+						(input)="onRename($event)"
+						autocomplete="off"
+						spellcheck="false"
+					/>
+				</label>
+				@if (!renaming()) {
+					<button type="submit" class="btn btn-primary mt-3">{{ t.renameSave }}</button>
+				}
+				@if (renaming()) {
+					<p class="mt-3 text-sm font-semibold">{{ t.renaming }}</p>
+					<div
+						class="mt-2 h-1.5 overflow-hidden rounded-full bg-raised"
+						role="progressbar"
+					>
+						<div class="loadbar h-full bg-accent"></div>
+					</div>
+					<p class="mt-2 text-xs text-muted">{{ t.renameHold }}</p>
+				}
+				@if (renameDemo() || renameError() || renameExists()) {
+					<div #renameFeedback>
+						@if (renameDemo()) {
+							<p class="mt-3 text-sm text-muted" role="status">{{ t.renameDemo }}</p>
+						}
+						@if (renameError(); as failure) {
+							<p class="mt-3 text-sm text-danger" role="alert">{{ failure }}</p>
+						}
+						@if (renameExists()) {
+							<p class="mt-3 text-sm text-danger" role="alert">{{ t.moveExists }}</p>
+							<button
+								type="button"
+								class="btn btn-quiet mt-3"
+								(click)="submitRename($event, true)"
+							>
+								{{ t.moveReplace }}
+							</button>
+						}
+					</div>
+				}
+			</form>
+		}
 
 		@if (copyOpen()) {
 			<form

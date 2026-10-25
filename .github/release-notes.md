@@ -1,15 +1,17 @@
 ## Türkçe
 
-- Açık klasör için özet kartı eklendi: dosya sayısı, boyut ve son değişiklik; kovaya göre pay çubuğu.
-- Kayıtlı bağlantılara isteğe bağlı isim verilebilir.
-- Cloudflare R2, DigitalOcean Spaces ve MinIO sağlayıcıları eklendi.
-- Anahtar listesinde seçim başarısız olursa hata ilgili kartta gösterilir; geçersiz anahtar etkinleştirilmez.
+- Dosyanın açık olduğu klasörde yeniden adlandırılması eklendi.
+- Seçilen dosya ve klasörlerin aynı kova içinde başka bir klasöre taşınması eklendi. Klasör, içindeki dosyalarla birlikte gider.
+- Seçilen birden fazla dosyanın tek zip olarak inmesi eklendi. İlerleme ziplemeyi, indirmeyi ve diske yazmayı ayrı gösterir. Sağ üstteki İptal yazısına iki kez basınca indirme durur.
+- İndirilen klasörün otomatik seçilmesi için ayar eklendi. Bundan sonra her kayıtta klasör sorulmaz.
+- Dosya ayrıntısındaki işlemler geliştirildi. "İndir" ve "Süreli Bağlantı" sabitken Diğer menüsünden "Yeniden Adlandır", "Taşı", "Başka Sunucuya Kopyala" işlemleri yapılabilir.
 
 ---
 
 ## English
 
-- A folder summary card was added for the open folder: file count, size, and last change, with share bars against the whole bucket.
-- Saved connections can have an optional display name.
-- Cloudflare R2, DigitalOcean Spaces, and MinIO providers were added.
-- If selecting a key fails, the error appears on that card and the invalid key is not activated.
+- Renaming a file in its open folder was added.
+- Moving selected files and folders to another folder in the same bucket was added. A folder goes with the files inside it.
+- Downloading several selected files as one zip was added. Progress shows zipping, downloading, and saving separately. Clicking Cancel twice at the top right stops the download.
+- A download folder chosen in settings was added. Later saves no longer ask for a folder.
+- The actions in the file details were improved. "Download" and "Presigned Link" stay in place, while "Rename", "Move", and "Copy to Another Server" are in the "More" menu.

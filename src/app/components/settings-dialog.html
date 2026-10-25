@@ -4,7 +4,7 @@
 @let activeId = store.config()?.id;
 
 <div class="fixed inset-0 z-40 flex justify-end">
-	<div class="absolute inset-0 bg-ink/40" (click)="saving() ? null : closed.emit()"></div>
+	<div class="absolute inset-0 bg-ink/40" (click)="dismiss()"></div>
 	<section
 		#panel
 		tabindex="-1"
@@ -31,7 +31,7 @@
 			<button
 				type="button"
 				class="focus-ring grid size-10 place-items-center rounded-full bg-sunken"
-				(click)="closed.emit()"
+				(click)="dismiss()"
 				[attr.aria-label]="t.close"
 			>
 				<app-icon name="close" class="size-5" />
@@ -40,6 +40,54 @@
 
 		@if (screen() === 'list') {
 			<div class="flex flex-1 flex-col gap-3 px-5 py-5">
+				@if (downloads.available()) {
+					<div class="rounded-2xl bg-sunken p-4">
+						<div class="flex items-start gap-3">
+							<span
+								class="grid size-10 shrink-0 place-items-center rounded-xl bg-raised text-accent"
+							>
+								<app-icon name="folder" class="size-5" />
+							</span>
+							<div class="min-w-0">
+								<p class="text-sm font-semibold">{{ t.downloadFolder }}</p>
+								<p class="mt-1 text-xs text-pretty text-muted">
+									{{ t.downloadFolderHint }}
+								</p>
+								<p
+									class="mt-2 truncate font-mono text-xs"
+									[attr.title]="downloads.label()"
+								>
+									@if (downloads.label()) {
+										{{ downloads.label() }}
+									} @else if (downloads.pinned()) {
+										{{ t.downloadFolderReady }}
+									} @else {
+										{{ t.downloadFolderAsk }}
+									}
+								</p>
+								@if (downloads.problem() === 'busy') {
+									<p class="mt-2 text-xs text-danger">
+										{{ t.downloadFolderBusy }}
+									</p>
+								} @else if (downloads.problem() === 'failed') {
+									<p class="mt-2 text-xs text-danger">
+										{{ t.downloadFolderFailed }}
+									</p>
+								}
+							</div>
+						</div>
+						<div class="mt-3 flex gap-2">
+							<button type="button" class="btn btn-quiet" (click)="pickFolder()">
+								{{ t.downloadFolderPick }}
+							</button>
+							@if (downloads.pinned()) {
+								<button type="button" class="btn btn-quiet" (click)="clearFolder()">
+									{{ t.downloadFolderClear }}
+								</button>
+							}
+						</div>
+					</div>
+				}
 				@for (item of store.connections(); track item.id) {
 					<div
 						class="key-card flex cursor-pointer flex-col p-4 text-left"

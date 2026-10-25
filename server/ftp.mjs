@@ -137,6 +137,27 @@ export async function removeFtp(connection, key, connect = connectFtp) {
 	});
 }
 
+export async function renameFtp(connection, from, to, connect = connectFtp, options = {}) {
+	const source = sanitizeRelative(from);
+	const dest = sanitizeRelative(to);
+	if (!source || !dest) throw new RequestError(400, 'InvalidKey', 'Invalid path');
+	return useClient(connection, options.signal, connect, async (client) => {
+		const target = ftpJoin(connection.bucket, dest);
+		const slash = dest.lastIndexOf('/');
+		if (slash > 0 && typeof client.ensureDir === 'function') {
+			await client.ensureDir(ftpJoin(connection.bucket, dest.slice(0, slash)));
+		}
+		if (options.overwrite) {
+			try {
+				await client.remove(target);
+			} catch (error) {
+				if (error?.code !== 550) throw error;
+			}
+		}
+		await client.rename(ftpJoin(connection.bucket, source), target);
+	});
+}
+
 export async function probeFtpRead(connection, key, connect = connectFtp) {
 	const relative = sanitizeRelative(key);
 	if (!relative) throw new RequestError(403, 'AccessDenied', 'FTP read was denied');
