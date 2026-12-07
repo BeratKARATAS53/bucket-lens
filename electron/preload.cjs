@@ -16,6 +16,22 @@ contextBridge.exposeInMainWorld('bucketLens', {
 	cancelSave() {
 		ipcRenderer.send('download-save-cancel');
 	},
+	installUpdate(url, filename, onProgress) {
+		return new Promise((resolve, reject) => {
+			const handler = (_event, payload) => {
+				if (typeof onProgress === 'function' && payload && typeof payload === 'object') {
+					onProgress(payload);
+				}
+			};
+			ipcRenderer.on('update-progress', handler);
+			ipcRenderer
+				.invoke('update-install', { url, name: filename })
+				.then(resolve, reject)
+				.finally(() => {
+					ipcRenderer.removeListener('update-progress', handler);
+				});
+		});
+	},
 	trackSave(onProgress) {
 		return new Promise((resolve) => {
 			let settled = false;

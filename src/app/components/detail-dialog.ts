@@ -22,6 +22,8 @@ import {
 	formatExact,
 	kindLabel,
 	messageForError,
+	previewKind,
+	PreviewKind,
 } from '../helpers/format';
 import { connectionTitle, objectUrl, providerLabelKey } from '../helpers/regions';
 import { moveCode, moveFailure, parentPrefix, usableName } from '../helpers/move';
@@ -93,7 +95,14 @@ export class DetailDialog {
 	protected readonly presignCopied = signal(false);
 	protected readonly presignFailed = signal(false);
 	protected readonly presignDemo = signal(false);
+	protected readonly previewType = signal<PreviewKind | null>(null);
+	protected readonly previewUrl = signal<string | null>(null);
+	protected readonly previewText = signal<string | null>(null);
+	protected readonly previewFailed = signal(false);
+	private previewTicket = 0;
+	private previewObject: string | null = null;
 	protected readonly copyOpen = signal(false);
+	protected readonly copyWhere = signal<'here' | 'other'>('here');
 	protected readonly copyTarget = signal('');
 	protected readonly copyPathText = signal('');
 	protected readonly copying = signal(false);
@@ -120,6 +129,7 @@ export class DetailDialog {
 			clearTimeout(this.presignTimer);
 			this.stopCopyJob(false);
 			this.stopRename(false);
+			this.clearPreview();
 		});
 		afterNextRender(() => this.panel()?.nativeElement.focus());
 		effect(() => {
@@ -133,18 +143,21 @@ export class DetailDialog {
 			const entry = this.entry();
 			const current = ++request;
 			this.metaReady.set(false);
+			this.clearPreview();
 			void this.bucket.meta(entry.key).then(
 				(meta) => {
 					if (!alive || current !== request) return;
 
 					this.meta.set(meta);
 					this.metaReady.set(true);
+					void this.loadPreview(entry, meta.size ?? entry.size);
 				},
 				() => {
 					if (!alive || current !== request) return;
 
 					this.meta.set(null);
 					this.metaReady.set(true);
+					void this.loadPreview(entry, entry.size);
 				},
 			);
 		});
@@ -201,8 +214,27 @@ export class DetailDialog {
 	}
 
 	protected destinations(): ConnectionView[] {
+		if (this.copyWhere() === 'here') {
+			const active = this.store.config();
+			return active ? [active] : [];
+		}
+
 		const active = this.store.config()?.id;
 		return this.store.connections().filter((item) => item.id !== active);
+	}
+
+	protected setCopyWhere(where: 'here' | 'other'): void {
+		if (this.copying()) return;
+
+		this.copyWhere.set(where);
+		this.clearCopyResult();
+		const options = this.destinations();
+		this.copyTarget.set(options[0]?.id ?? '');
+		this.copyPathText.set(
+			where === 'here'
+				? suggestedCopyPath(this.entry().key, this.i18n.lang())
+				: this.entry().key,
+		);
 	}
 
 	protected destinationLabel(item: ConnectionView): string {
@@ -351,11 +383,7 @@ export class DetailDialog {
 		this.copyOpen.update((open) => !open);
 		if (!this.copyOpen()) return;
 
-		const options = this.destinations();
-		if (!options.some((item) => item.id === this.copyTarget())) {
-			this.copyTarget.set(options[0]?.id ?? '');
-		}
-		if (!this.copyPathText()) this.copyPathText.set(this.entry().key);
+		this.setCopyWhere(this.copyWhere());
 		this.reveal(this.copyForm);
 	}
 
@@ -457,6 +485,7 @@ export class DetailDialog {
 					this.copying.set(false);
 					this.copyDone.set(true);
 					this.holdWindow(false);
+					if (this.copyWhere() === 'here') this.changed.emit();
 					this.reveal(this.copyFeedback);
 					return;
 				}
@@ -527,6 +556,7 @@ export class DetailDialog {
 			case 'DestinationExists':
 				return t.copyExists;
 			case 'SameConnection':
+			case 'SamePath':
 				return t.copySame;
 			case 'CopyBusy':
 				return t.copyBusy;
@@ -552,6 +582,7 @@ export class DetailDialog {
 		this.presignDemo.set(false);
 		this.downloadDemo.set(false);
 		this.copyOpen.set(false);
+		this.copyWhere.set('here');
 		this.copyPathText.set('');
 		this.clearCopyResult();
 		this.copyLoaded.set(0);
@@ -720,6 +751,48 @@ export class DetailDialog {
 		this.stopRename(false);
 	}
 
+	private async loadPreview(entry: BucketEntry, size: number | null): Promise<void> {
+		if (this.demo) return;
+
+		const kind = previewKind(entry.name, size);
+		this.previewType.set(kind);
+		this.previewFailed.set(false);
+		if (!kind) return;
+
+		const ticket = ++this.previewTicket;
+		try {
+			const blob = await this.bucket.fetchBlob(entry.key);
+			if (ticket !== this.previewTicket) return;
+
+			if (kind === 'text') {
+				this.previewText.set(await blob.text());
+				return;
+			}
+
+			this.clearPreviewUrl();
+			this.previewObject = URL.createObjectURL(blob);
+			this.previewUrl.set(this.previewObject);
+		} catch {
+			if (ticket !== this.previewTicket) return;
+
+			this.previewFailed.set(true);
+		}
+	}
+
+	private clearPreview(): void {
+		this.previewTicket += 1;
+		this.previewType.set(null);
+		this.previewText.set(null);
+		this.previewFailed.set(false);
+		this.clearPreviewUrl();
+	}
+
+	private clearPreviewUrl(): void {
+		if (this.previewObject) URL.revokeObjectURL(this.previewObject);
+		this.previewObject = null;
+		this.previewUrl.set(null);
+	}
+
 	protected async download(): Promise<void> {
 		if (this.downloadBusy() || this.copying() || this.renaming()) return;
 
@@ -739,6 +812,17 @@ export class DetailDialog {
 			this.downloading.set(false);
 		}
 	}
+}
+
+function suggestedCopyPath(key: string, lang: 'tr' | 'en'): string {
+	const slash = key.lastIndexOf('/');
+	const dir = slash >= 0 ? key.slice(0, slash + 1) : '';
+	const name = slash >= 0 ? key.slice(slash + 1) : key;
+	const dot = name.lastIndexOf('.');
+	const stem = dot > 0 ? name.slice(0, dot) : name;
+	const ext = dot > 0 ? name.slice(dot) : '';
+	const tag = lang === 'tr' ? 'kopya' : 'copy';
+	return `${dir}${stem} (${tag})${ext}`;
 }
 
 function usableKey(value: string): boolean {

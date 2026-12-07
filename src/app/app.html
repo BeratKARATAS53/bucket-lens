@@ -101,14 +101,26 @@
 						{{ t.updateReady }}
 						<span class="font-semibold">{{ note.version }}</span>
 					</p>
-					<a
+					<button
+						type="button"
 						class="focus-ring shrink-0 rounded-full px-3 py-1 font-semibold text-accent"
-						[href]="note.url"
-						target="_blank"
-						rel="noopener noreferrer"
+						(click)="installUpdate()"
+						[disabled]="updating() === 'download' || updating() === 'start'"
 					>
-						{{ t.updateGet }}
-					</a>
+						@if (updating() === 'download') {
+							{{ t.updateDownloading }}
+							@if (updatePercent() > 0) {
+								<span class="tabular-nums">{{ updatePercent() }}%</span>
+							}
+						} @else if (updating() === 'start') {
+							{{ t.updateStarting }}
+						} @else {
+							{{ t.updateGet }}
+						}
+					</button>
+					@if (updating() === 'error') {
+						<p class="text-danger">{{ t.updateFailed }}</p>
+					}
 					<button
 						type="button"
 						class="focus-ring ml-auto grid size-8 shrink-0 place-items-center rounded-full"
@@ -149,7 +161,11 @@
 			</section>
 		} @else {
 			<div class="flex flex-col gap-4">
-				<div class="flex flex-wrap items-center gap-2">
+				<div
+					#crumbBar
+					class="sticky top-(--app-header) z-[11] -mx-4 bg-bg/90 px-4 py-2 backdrop-blur-md sm:-mx-6 sm:px-6"
+				>
+					<div class="flex flex-wrap items-center gap-2">
 					<nav
 						class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto text-sm"
 						[attr.aria-label]="connectionTitle(cfg)"
@@ -186,6 +202,15 @@
 					<button
 						type="button"
 						class="btn btn-quiet"
+						(click)="openFolderDialog()"
+						[attr.aria-label]="t.newFolder"
+					>
+						<app-icon name="plus" class="size-4" />
+						<span class="hidden sm:inline">{{ t.newFolder }}</span>
+					</button>
+					<button
+						type="button"
+						class="btn btn-quiet"
 						(click)="openUpload()"
 						[attr.aria-label]="t.upload"
 					>
@@ -202,6 +227,7 @@
 						<app-icon name="refresh" class="size-4" />
 						<span class="hidden sm:inline">{{ t.refresh }}</span>
 					</button>
+					</div>
 				</div>
 
 				<div class="stats-row" [attr.aria-busy]="statsLoading()">
@@ -288,7 +314,7 @@
 				</div>
 
 				<div
-					class="sticky top-(--app-header) z-10 -mx-4 flex flex-col gap-3 bg-bg/90 px-4 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 lg:flex-row lg:items-center"
+					class="sticky top-(--app-crumbs) z-10 -mx-4 flex flex-col gap-3 bg-bg/90 px-4 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 lg:flex-row lg:items-center"
 				>
 					<label class="relative min-w-0 flex-1">
 						<span class="sr-only">{{ t.searchPlaceholder }}</span>
@@ -375,7 +401,7 @@
 							type="button"
 							class="btn btn-primary"
 							(click)="downloadPicked()"
-							[disabled]="pickedFiles() === 0 || notice.busy()"
+							[disabled]="picked().length === 0 || notice.busy()"
 						>
 							<app-icon name="download" class="size-4" />
 							{{ t.downloadSelected }}
@@ -393,8 +419,11 @@
 							{{ t.clearPick }}
 						</button>
 					</div>
-					@if (pickedFiles() === 0) {
+					@if (pickedFiles() < picked().length) {
 						<p class="text-xs text-muted">{{ t.downloadFolders }}</p>
+					}
+					@if (zipWarn()) {
+						<p class="text-sm text-danger" role="alert">{{ zipWarnText() }}</p>
 					}
 					@if (batchDemo()) {
 						<p class="text-sm text-muted" role="status">{{ t.downloadDemo }}</p>
@@ -421,6 +450,36 @@
 							<span>{{ formatScanned(entries().length, lang) }}</span>
 						}
 					}
+					<div
+						class="ml-auto flex rounded-full bg-sunken p-1"
+						role="group"
+						[attr.aria-label]="lang === 'tr' ? 'Görünüm' : 'View'"
+					>
+						<button
+							type="button"
+							class="focus-ring grid size-8 place-items-center rounded-full"
+							[class.bg-raised]="viewMode() === 'table'"
+							[class.text-ink]="viewMode() === 'table'"
+							[class.text-muted]="viewMode() !== 'table'"
+							[attr.aria-pressed]="viewMode() === 'table'"
+							[attr.aria-label]="t.viewTable"
+							(click)="setView('table')"
+						>
+							<app-icon name="layoutList" class="size-4" />
+						</button>
+						<button
+							type="button"
+							class="focus-ring grid size-8 place-items-center rounded-full"
+							[class.bg-raised]="viewMode() === 'cards'"
+							[class.text-ink]="viewMode() === 'cards'"
+							[class.text-muted]="viewMode() !== 'cards'"
+							[attr.aria-pressed]="viewMode() === 'cards'"
+							[attr.aria-label]="t.viewCards"
+							(click)="setView('cards')"
+						>
+							<app-icon name="layoutGrid" class="size-4" />
+						</button>
+					</div>
 				</div>
 
 				@if (error() && entries().length) {
@@ -485,160 +544,310 @@
 								<div class="loadbar h-full bg-accent"></div>
 							</div>
 						}
-						<div
-							class="hidden items-center gap-1 px-3 py-2 text-xs font-medium text-muted md:flex"
-						>
-							<button
-								type="button"
-								class="focus-ring grid size-8 shrink-0 place-items-center"
-								(click)="toggleAll()"
-								[attr.aria-pressed]="allRenderedPicked()"
-								[attr.aria-label]="t.pickAll"
-							>
-								<span
-									class="grid size-5 place-items-center rounded-md ring-1 ring-line"
-									[class.bg-accent]="allRenderedPicked()"
-									[class.text-accent-ink]="allRenderedPicked()"
-								>
-									@if (allRenderedPicked()) {
-										<app-icon name="check" class="size-3.5" />
-									}
-								</span>
-							</button>
+						@if (viewMode() === 'table') {
 							<div
-								class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_7.5rem_13.5rem_7rem]"
+								class="hidden items-center gap-1 px-3 py-2 text-xs font-medium text-muted md:flex"
 							>
 								<button
 									type="button"
-									class="focus-ring flex items-center gap-1 rounded-md text-left"
-									(click)="toggleSort('name')"
+									class="focus-ring grid size-8 shrink-0 place-items-center"
+									(click)="toggleAll()"
+									[attr.aria-pressed]="allRenderedPicked()"
+									[attr.aria-label]="t.pickAll"
 								>
-									{{ t.sortName }}
-									@if (sortKey() === 'name') {
-										<app-icon
-											[name]="
-												sortDir() === 'asc' ? 'chevronUp' : 'chevronDown'
-											"
-											class="size-3.5"
-										/>
-									}
+									<span
+										class="grid size-5 place-items-center rounded-md ring-1 ring-line"
+										[class.bg-accent]="allRenderedPicked()"
+										[class.text-accent-ink]="allRenderedPicked()"
+									>
+										@if (allRenderedPicked()) {
+											<app-icon name="check" class="size-3.5" />
+										}
+									</span>
 								</button>
-								<button
-									type="button"
-									class="focus-ring flex items-center gap-1 rounded-md text-left"
-									(click)="toggleSort('size')"
-								>
-									{{ t.sortSize }}
-									@if (sortKey() === 'size') {
-										<app-icon
-											[name]="
-												sortDir() === 'asc' ? 'chevronUp' : 'chevronDown'
-											"
-											class="size-3.5"
-										/>
-									}
-								</button>
-								<button
-									type="button"
-									class="focus-ring flex items-center gap-1 rounded-md text-left"
-									(click)="toggleSort('modified')"
-								>
-									{{ t.sortModified }}
-									@if (sortKey() === 'modified') {
-										<app-icon
-											[name]="
-												sortDir() === 'asc' ? 'chevronUp' : 'chevronDown'
-											"
-											class="size-3.5"
-										/>
-									}
-								</button>
-								<span>{{ t.contentType }}</span>
-							</div>
-						</div>
-						<ul>
-							@for (entry of rendered(); track entry.key) {
-								<li
-									class="flex items-center gap-1 border-t border-line px-3 py-3 transition first:border-t-0 hover:bg-sunken/80"
+								<div
+									class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_7.5rem_13.5rem_7rem]"
 								>
 									<button
 										type="button"
-										class="focus-ring grid size-8 shrink-0 place-items-center"
-										(click)="togglePick(entry, $event)"
-										[attr.aria-pressed]="isPicked(entry.key)"
-										[attr.aria-label]="t.pick + ' ' + rowLabel(entry)"
+										class="focus-ring flex items-center gap-1 rounded-md text-left"
+										(click)="toggleSort('name')"
 									>
-										<span
-											class="grid size-5 place-items-center rounded-md ring-1 ring-line"
-											[class.bg-accent]="isPicked(entry.key)"
-											[class.text-accent-ink]="isPicked(entry.key)"
-										>
-											@if (isPicked(entry.key)) {
-												<app-icon name="check" class="size-3.5" />
-											}
-										</span>
+										{{ t.sortName }}
+										@if (sortKey() === 'name') {
+											<app-icon
+												[name]="
+													sortDir() === 'asc' ? 'chevronUp' : 'chevronDown'
+												"
+												class="size-3.5"
+											/>
+										}
 									</button>
 									<button
 										type="button"
-										class="grid min-w-0 flex-1 grid-cols-1 items-center gap-1 text-left md:grid-cols-[minmax(0,1fr)_7.5rem_13.5rem_7rem] md:gap-0"
-										(click)="open(entry)"
+										class="focus-ring flex items-center gap-1 rounded-md text-left"
+										(click)="toggleSort('size')"
 									>
-										<span class="flex min-w-0 items-center gap-3">
+										{{ t.sortSize }}
+										@if (sortKey() === 'size') {
+											<app-icon
+												[name]="
+													sortDir() === 'asc' ? 'chevronUp' : 'chevronDown'
+												"
+												class="size-3.5"
+											/>
+										}
+									</button>
+									<button
+										type="button"
+										class="focus-ring flex items-center gap-1 rounded-md text-left"
+										(click)="toggleSort('modified')"
+									>
+										{{ t.sortModified }}
+										@if (sortKey() === 'modified') {
+											<app-icon
+												[name]="
+													sortDir() === 'asc' ? 'chevronUp' : 'chevronDown'
+												"
+												class="size-3.5"
+											/>
+										}
+									</button>
+									<span>{{ t.contentType }}</span>
+								</div>
+							</div>
+							<ul>
+								@for (entry of rendered(); track entry.key) {
+									<li
+										class="flex items-center gap-1 border-t border-line px-3 py-3 transition first:border-t-0 hover:bg-sunken/80"
+									>
+										<button
+											type="button"
+											class="focus-ring grid size-8 shrink-0 place-items-center"
+											(click)="togglePick(entry, $event)"
+											[attr.aria-pressed]="isPicked(entry.key)"
+											[attr.aria-label]="t.pick + ' ' + rowLabel(entry)"
+										>
 											<span
-												class="grid size-10 shrink-0 place-items-center rounded-xl"
-												[class.bg-accent-soft]="entry.kind === 'folder'"
-												[class.text-accent]="entry.kind === 'folder'"
-												[class.bg-sunken]="entry.kind === 'file'"
-												[class.text-muted]="entry.kind === 'file'"
+												class="grid size-5 place-items-center rounded-md ring-1 ring-line"
+												[class.bg-accent]="isPicked(entry.key)"
+												[class.text-accent-ink]="isPicked(entry.key)"
 											>
-												<app-icon [name]="iconFor(entry)" class="size-5" />
+												@if (isPicked(entry.key)) {
+													<app-icon name="check" class="size-3.5" />
+												}
 											</span>
-											<span class="min-w-0">
+										</button>
+										<button
+											type="button"
+											class="grid min-w-0 flex-1 grid-cols-1 items-center gap-1 text-left md:grid-cols-[minmax(0,1fr)_7.5rem_13.5rem_7rem] md:gap-0"
+											(click)="open(entry)"
+										>
+											<span class="flex min-w-0 items-center gap-3">
 												<span
-													class="block truncate font-medium"
-													[attr.title]="rowLabel(entry)"
-													>{{ rowLabel(entry) }}</span
+													class="grid size-10 shrink-0 place-items-center rounded-xl"
+													[class.bg-accent-soft]="entry.kind === 'folder'"
+													[class.text-accent]="entry.kind === 'folder'"
+													[class.bg-sunken]="entry.kind === 'file'"
+													[class.text-muted]="entry.kind === 'file'"
 												>
-												<span
-													class="mt-0.5 block truncate text-xs text-muted md:hidden"
-												>
-													{{
-														entry.kind === 'folder'
-															? t.kindFolder
-															: formatBytes(entry.size, lang)
-													}}
-													·
-													{{
-														formatDate(
-															entry.lastModified,
-															lang,
-															'short'
-														)
-													}}
+													<app-icon
+														[name]="iconFor(entry)"
+														class="size-5"
+													/>
+												</span>
+												<span class="min-w-0">
+													<span
+														class="block truncate font-medium"
+														[attr.title]="rowLabel(entry)"
+														>{{ rowLabel(entry) }}</span
+													>
+													<span
+														class="mt-0.5 block truncate text-xs text-muted md:hidden"
+													>
+														{{
+															entry.kind === 'folder'
+																? t.kindFolder
+																: formatBytes(entry.size, lang)
+														}}
+														·
+														{{
+															formatDate(
+																entry.lastModified,
+																lang,
+																'short'
+															)
+														}}
+													</span>
 												</span>
 											</span>
-										</span>
-										<span
-											class="hidden text-sm text-muted tabular-nums md:block"
-											>{{
-												entry.kind === 'folder'
-													? '-'
-													: formatBytes(entry.size, lang)
-											}}</span
-										>
-										<span
-											class="hidden text-sm whitespace-nowrap text-muted md:block"
-											>{{
-												formatDate(entry.lastModified, lang, 'short')
-											}}</span
-										>
-										<span class="hidden text-sm text-muted md:block">{{
-											kindLabel(entry, t)
-										}}</span>
-									</button>
-								</li>
-							}
-						</ul>
+											<span
+												class="hidden text-sm text-muted tabular-nums md:block"
+												>{{
+													entry.kind === 'folder'
+														? '-'
+														: formatBytes(entry.size, lang)
+												}}</span
+											>
+											<span
+												class="hidden text-sm whitespace-nowrap text-muted md:block"
+												>{{
+													formatDate(entry.lastModified, lang, 'short')
+												}}</span
+											>
+											<span class="hidden text-sm text-muted md:block">{{
+												kindLabel(entry, t)
+											}}</span>
+										</button>
+									</li>
+								}
+							</ul>
+						} @else {
+							<div class="flex flex-col gap-4 p-3">
+								@if (cardFolders().length) {
+									<ul class="grid grid-cols-2 gap-1.5 md:grid-cols-4">
+										@for (entry of cardFolders(); track entry.key) {
+											<li
+												class="overflow-hidden rounded-xl bg-sunken/60 ring-1 ring-line transition hover:bg-sunken"
+											>
+												<div class="flex min-w-0 items-center gap-1 pr-2">
+													<button
+														type="button"
+														class="focus-ring grid size-8 shrink-0 place-items-center"
+														(click)="togglePick(entry, $event)"
+														[attr.aria-pressed]="isPicked(entry.key)"
+														[attr.aria-label]="
+															t.pick + ' ' + rowLabel(entry)
+														"
+													>
+														<span
+															class="grid size-4 place-items-center rounded-md ring-1 ring-line"
+															[class.bg-accent]="isPicked(entry.key)"
+															[class.text-accent-ink]="
+																isPicked(entry.key)
+															"
+														>
+															@if (isPicked(entry.key)) {
+																<app-icon
+																	name="check"
+																	class="size-3"
+																/>
+															}
+														</span>
+													</button>
+													<button
+														type="button"
+														class="flex min-w-0 flex-1 flex-row items-center gap-2 py-1.5 text-left"
+														(click)="open(entry)"
+													>
+														<span
+															class="grid size-7 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent"
+														>
+															<app-icon
+																name="folder"
+																class="size-4"
+															/>
+														</span>
+														<span
+															class="min-w-0 flex-1 truncate text-sm font-medium"
+															[attr.title]="rowLabel(entry)"
+															>{{ rowLabel(entry) }}</span
+														>
+													</button>
+												</div>
+											</li>
+										}
+									</ul>
+								}
+								@if (cardFiles().length) {
+									<ul
+										class="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6"
+										[class.border-t]="cardFolders().length"
+										[class.border-line]="cardFolders().length"
+										[class.pt-4]="cardFolders().length"
+									>
+										@for (entry of cardFiles(); track entry.key) {
+											<li
+												class="relative overflow-hidden rounded-2xl bg-sunken/60 ring-1 ring-line transition hover:bg-sunken"
+											>
+												<button
+													type="button"
+													class="focus-ring absolute top-1.5 left-1.5 z-10 grid size-7 place-items-center rounded-full bg-raised/90"
+													(click)="togglePick(entry, $event)"
+													[attr.aria-pressed]="isPicked(entry.key)"
+													[attr.aria-label]="
+														t.pick + ' ' + rowLabel(entry)
+													"
+												>
+													<span
+														class="grid size-4 place-items-center rounded-md ring-1 ring-line"
+														[class.bg-accent]="isPicked(entry.key)"
+														[class.text-accent-ink]="isPicked(entry.key)"
+													>
+														@if (isPicked(entry.key)) {
+															<app-icon
+																name="check"
+																class="size-3"
+															/>
+														}
+													</span>
+												</button>
+												<button
+													type="button"
+													class="flex w-full flex-col text-left"
+													(click)="open(entry)"
+												>
+													<span
+														class="grid aspect-square w-full place-items-center overflow-hidden bg-raised text-muted"
+													>
+														@if (
+															!demo &&
+															isCardImage(entry) &&
+															!brokenThumbs().has(entry.key)
+														) {
+															<img
+																[src]="thumbUrl(entry)"
+																alt=""
+																loading="lazy"
+																class="size-full object-cover"
+																(error)="hideThumb(entry.key)"
+															/>
+														} @else {
+															<app-icon
+																[name]="iconFor(entry)"
+																class="size-8"
+															/>
+														}
+													</span>
+													<span
+														class="block truncate px-2 pt-1.5 text-sm font-medium"
+														>{{ rowLabel(entry) }}</span
+													>
+													<span
+														class="flex items-center gap-1 px-2 pt-0.5 pb-2 text-[11px] text-muted"
+													>
+														<span class="tabular-nums">{{
+															formatBytes(entry.size, lang)
+														}}</span>
+														<span
+															class="size-1 shrink-0 rounded-full bg-muted"
+															aria-hidden="true"
+														></span>
+														<span class="truncate">{{
+															formatDate(
+																entry.lastModified,
+																lang,
+																'short'
+															)
+														}}</span>
+													</span>
+												</button>
+											</li>
+										}
+									</ul>
+								}
+							</div>
+						}
 					</section>
 				}
 
@@ -828,6 +1037,57 @@
 			<p class="text-4xl font-semibold">{{ t.uploadOverlay }}</p>
 			<p class="mt-2 text-sm text-muted">{{ t.uploadOverlayHint }}</p>
 		</div>
+	</div>
+}
+@if (folderOpen()) {
+	<div class="fixed inset-0 z-40 grid place-items-center p-4">
+		<div class="absolute inset-0 bg-ink/45" (click)="closeFolderDialog()"></div>
+		<section
+			tabindex="-1"
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby="folder-title"
+			class="rise relative z-10 w-full max-w-md rounded-[1.75rem] bg-raised p-5 text-ink shadow-2xl sm:p-6"
+		>
+			<div class="flex items-start justify-between gap-3">
+				<h2 id="folder-title" class="text-3xl leading-none font-semibold">
+					{{ t.newFolderTitle }}
+				</h2>
+				<button
+					type="button"
+					class="focus-ring grid size-10 shrink-0 place-items-center rounded-full bg-sunken"
+					(click)="closeFolderDialog()"
+					[disabled]="folderBusy()"
+					[attr.aria-label]="t.close"
+				>
+					<app-icon name="close" class="size-5" />
+				</button>
+			</div>
+			<p class="mt-2 text-sm text-muted">{{ t.newFolderLead }}</p>
+			<form class="mt-4" (submit)="submitFolder($event)">
+				<label class="block">
+					<span class="label">{{ t.newFolderName }}</span>
+					<input
+						class="field"
+						name="folder"
+						[value]="folderName()"
+						[disabled]="folderBusy()"
+						(input)="onFolderName($event)"
+						autocomplete="off"
+						spellcheck="false"
+					/>
+				</label>
+				<button type="submit" class="btn btn-primary mt-4" [disabled]="folderBusy()">
+					{{ folderBusy() ? t.loading : t.newFolderCreate }}
+				</button>
+				@if (folderDemo()) {
+					<p class="mt-3 text-sm text-muted" role="status">{{ t.newFolderDemo }}</p>
+				}
+				@if (folderError(); as failure) {
+					<p class="mt-3 text-sm text-danger" role="alert">{{ failure }}</p>
+				}
+			</form>
+		</section>
 	</div>
 }
 @if (uploadOpen()) {

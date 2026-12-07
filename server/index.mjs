@@ -10,6 +10,7 @@ import { createConnectionStore, defaultConnectionPath, publicStore } from './sto
 import { copyBetween as copyObjects, createCopyRunner } from './copy.mjs';
 import { createMoveRunner, MOVE_ITEM_LIMIT, moveBatch } from './move.mjs';
 import {
+	createFolder,
 	headObject,
 	isObjectKey,
 	listObjects,
@@ -118,6 +119,17 @@ export function startServer({
 				send(res, 200, await headObject(await requireConnection(store), key));
 				return;
 			}
+			if (req.method === 'POST' && url.pathname === '/api/objects/folder') {
+				const body = await readBody(req);
+				const prefix = cleanKey(body.prefix);
+				const name = text(body.name);
+				const key = prefix ? `${prefix.replace(/\/?$/, '/')}${name}` : name;
+				if (!name || name.includes('/') || name.includes('\\')) {
+					throw new HttpError(400, 'InvalidKey', 'Invalid path');
+				}
+				send(res, 200, await createFolder(await requireConnection(store), key));
+				return;
+			}
 			if (req.method === 'PUT' && url.pathname === '/api/objects') {
 				try {
 					const key = url.searchParams.get('key') ?? '';
@@ -192,11 +204,11 @@ export function startServer({
 					(item) => item.id === text(body.destinationId),
 				);
 				if (!destination) throw new HttpError(404, 'NotFound', 'Connection was not found');
-				if (destination.id === source.id) {
-					throw new HttpError(400, 'SameConnection', 'Pick a different server');
-				}
 				const sourceKey = cleanKey(body.key);
 				const destinationKey = cleanKey(body.destinationKey) || sourceKey;
+				if (source.id === destination.id && sourceKey === destinationKey) {
+					throw new HttpError(400, 'SamePath', 'Source and destination are the same');
+				}
 				if (!isObjectKey(sourceKey) || !isObjectKey(destinationKey)) {
 					throw new HttpError(
 						400,

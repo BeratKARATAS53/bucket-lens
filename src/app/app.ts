@@ -13,7 +13,7 @@ import {
 } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { Router } from '@angular/router';
-import { isCancel } from 'axios';
+import { isAxiosError, isCancel } from 'axios';
 import { readStorage, writeStorage } from './helpers/browser-storage';
 import { classifyS3Error } from './helpers/errors';
 import {
@@ -24,12 +24,15 @@ import {
 	formatScanned,
 	formatStatsShareBytes,
 	formatStatsShareCount,
+	isCardImage,
 	kindLabel,
 	sharePercent,
 	matchesFilter,
 	messageForError,
 	sortEntries,
 } from './helpers/format';
+import { usableName } from './helpers/move';
+import { collectZipItems, ZipLimit } from './helpers/zip-select';
 import { connectionMeta, connectionTitle, providerLabelKey } from './helpers/regions';
 import { BucketEntry, BucketStats, KindFilter, S3Failure, SortKey } from './models/bucket';
 import { DetailDialog } from './components/detail-dialog';
@@ -39,6 +42,7 @@ import { SettingsDialog } from './components/settings-dialog';
 import { UploadDialog } from './components/upload-dialog';
 import { api } from './services/api';
 import { BucketService } from './services/bucket.service';
+import { desktopBridge } from './services/desktop';
 import { DownloadNotice, archiveFileName, downloadPercent } from './services/download-notice';
 import { ConnectionService } from './services/connection.service';
 import { I18nService } from './services/i18n.service';
@@ -63,6 +67,7 @@ export class App {
 	protected readonly formatBytes = formatBytes;
 	protected readonly formatDate = formatDate;
 	protected readonly formatRelativePast = formatRelativePast;
+	protected readonly isCardImage = isCardImage;
 	protected readonly formatCount = formatCount;
 	protected readonly formatScanned = formatScanned;
 	protected readonly formatStatsShareCount = formatStatsShareCount;
@@ -86,6 +91,17 @@ export class App {
 
 	protected readonly settingsOpen = signal(false);
 	protected readonly uploadOpen = signal(false);
+	protected readonly folderOpen = signal(false);
+	protected readonly folderName = signal('');
+	protected readonly folderBusy = signal(false);
+	protected readonly folderError = signal<string | null>(null);
+	protected readonly folderDemo = signal(false);
+	protected readonly viewMode = signal<'table' | 'cards'>(readViewMode());
+	protected readonly brokenThumbs = signal<ReadonlySet<string>>(new Set());
+	protected readonly zipWarn = signal<ZipLimit | null>(null);
+	protected readonly updating = signal<'idle' | 'download' | 'start' | 'error'>('idle');
+	protected readonly updateLoaded = signal(0);
+	protected readonly updateTotal = signal(0);
 	protected readonly moveItems = signal<BucketEntry[] | null>(null);
 	protected readonly picked = signal<string[]>([]);
 	protected readonly batchDemo = signal(false);
@@ -106,7 +122,12 @@ export class App {
 	protected readonly loadingMore = signal(false);
 	protected readonly scanned = signal(0);
 	protected readonly error = signal<S3Failure | null>(null);
-	protected readonly update = signal<{ version: string; url: string } | null>(null);
+	protected readonly update = signal<{
+		version: string;
+		url: string;
+		downloadUrl: string | null;
+		fileName: string | null;
+	} | null>(null);
 	protected readonly folderStats = signal<BucketStats | null>(null);
 	protected readonly bucketStats = signal<BucketStats | null>(null);
 	protected readonly statsLoading = signal(false);
@@ -155,6 +176,12 @@ export class App {
 		);
 	});
 	protected readonly rendered = computed(() => this.visible().slice(0, this.shown()));
+	protected readonly cardFolders = computed(() =>
+		this.rendered().filter((entry) => entry.kind === 'folder'),
+	);
+	protected readonly cardFiles = computed(() =>
+		this.rendered().filter((entry) => entry.kind === 'file'),
+	);
 	protected readonly pickedEntries = computed(() => {
 		const keys = new Set(this.picked());
 		return this.entries().filter((entry) => keys.has(entry.key));
@@ -170,6 +197,7 @@ export class App {
 
 	private readonly bucket = inject(BucketService);
 	private readonly appHeader = viewChild<ElementRef<HTMLElement>>('appHeader');
+	private readonly crumbBar = viewChild<ElementRef<HTMLElement>>('crumbBar');
 	private readonly searchBox = viewChild<ElementRef<HTMLInputElement>>('searchBox');
 	private generation = 0;
 	private listAbort: AbortController | null = null;
@@ -187,15 +215,22 @@ export class App {
 		effect(() => title.setTitle(this.i18n.t().appTitle));
 		effect((onCleanup) => {
 			const header = this.appHeader()?.nativeElement;
+			const crumbs = this.crumbBar()?.nativeElement;
 			if (!header || typeof ResizeObserver === 'undefined') return;
 
 			const root = header.ownerDocument.documentElement;
 			const apply = (): void => {
-				root.style.setProperty('--app-header', `${header.offsetHeight}px`);
+				const headerHeight = header.offsetHeight;
+				root.style.setProperty('--app-header', `${headerHeight}px`);
+				root.style.setProperty(
+					'--app-crumbs',
+					`${headerHeight + (crumbs?.offsetHeight ?? 0)}px`,
+				);
 			};
 			apply();
 			const observer = new ResizeObserver(apply);
 			observer.observe(header);
+			if (crumbs) observer.observe(crumbs);
 			onCleanup(() => observer.disconnect());
 		});
 
@@ -208,7 +243,11 @@ export class App {
 		if (!this.demo) void this.lookForUpdate();
 		effect(() => {
 			const locked =
-				this.settingsOpen() || this.selected() || this.uploadOpen() || this.moveItems();
+				this.settingsOpen() ||
+				this.selected() ||
+				this.uploadOpen() ||
+				this.folderOpen() ||
+				this.moveItems();
 			document.body.style.overflow = locked ? 'hidden' : '';
 		});
 		effect(() => {
@@ -224,7 +263,10 @@ export class App {
 				this.includeSubfolders.set(false);
 				this.kind.set('all');
 				this.uploadOpen.set(false);
+				this.folderOpen.set(false);
 				this.dragging.set(false);
+				this.brokenThumbs.set(new Set());
+				this.zipWarn.set(null);
 				this.picked.set([]);
 				this.moveItems.set(null);
 				this.batchDemo.set(false);
@@ -264,7 +306,15 @@ export class App {
 	@HostListener('document:keydown', ['$event'])
 	protected onKeydown(event: KeyboardEvent): void {
 		if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
-		if (this.settingsOpen() || this.selected() || this.uploadOpen() || this.moveItems()) return;
+		if (
+			this.settingsOpen() ||
+			this.selected() ||
+			this.uploadOpen() ||
+			this.folderOpen() ||
+			this.moveItems()
+		) {
+			return;
+		}
 
 		const target = event.target;
 		if (
@@ -284,9 +334,43 @@ export class App {
 	}
 
 	protected dismissUpdate(): void {
+		if (this.updating() === 'download' || this.updating() === 'start') return;
+
 		const version = this.update()?.version;
 		if (version) writeStorage(updateSeenKey, version);
 		this.update.set(null);
+		this.updating.set('idle');
+	}
+
+	protected async installUpdate(): Promise<void> {
+		const note = this.update();
+		if (!note || this.updating() === 'download' || this.updating() === 'start') return;
+
+		const install = desktopBridge()?.installUpdate;
+		if (!install || !note.downloadUrl || !isReleaseAsset(note.downloadUrl)) {
+			window.open(note.url, '_blank', 'noopener,noreferrer');
+			return;
+		}
+
+		this.updating.set('download');
+		this.updateLoaded.set(0);
+		this.updateTotal.set(0);
+		try {
+			await install(note.downloadUrl, note.fileName || 'bucket-lens-update', (progress) => {
+				this.updateLoaded.set(progress.received);
+				if (progress.total > 0) this.updateTotal.set(progress.total);
+			});
+			this.updating.set('start');
+		} catch {
+			this.updating.set('error');
+		}
+	}
+
+	protected updatePercent(): number {
+		const total = this.updateTotal();
+		if (total <= 0) return 0;
+
+		return Math.min(100, Math.round((this.updateLoaded() / total) * 100));
 	}
 
 	private async lookForUpdate(): Promise<void> {
@@ -294,9 +378,16 @@ export class App {
 			const { data } = await api.get<UpdateNotice>('/update');
 			const version = typeof data.latest === 'string' ? data.latest : '';
 			const url = typeof data.url === 'string' ? data.url : '';
+			const downloadUrl = typeof data.downloadUrl === 'string' ? data.downloadUrl : null;
+			const fileName = typeof data.fileName === 'string' ? data.fileName : null;
 			if (!version || !isReleasePage(url) || readStorage(updateSeenKey) === version) return;
 
-			this.update.set({ version, url });
+			this.update.set({
+				version,
+				url,
+				downloadUrl: downloadUrl && isReleaseAsset(downloadUrl) ? downloadUrl : null,
+				fileName,
+			});
 		} catch {
 			/* The desktop app stays quiet when the release page cannot be reached. */
 		}
@@ -379,6 +470,7 @@ export class App {
 		this.picked.set([]);
 		this.pickAnchor = null;
 		this.batchDemo.set(false);
+		this.zipWarn.set(null);
 	}
 
 	protected openMove(entries = this.pickedEntries()): void {
@@ -397,22 +489,130 @@ export class App {
 	}
 
 	protected async downloadPicked(): Promise<void> {
-		const files = this.pickedEntries().filter((entry) => entry.kind === 'file');
-		if (!files.length || this.notice.busy()) return;
+		const items = this.pickedEntries();
+		if (!items.length || this.notice.busy()) return;
 
 		this.batchDemo.set(false);
+		this.zipWarn.set(null);
 		if (this.demo) {
 			this.batchDemo.set(true);
 			return;
 		}
 
+		const packed = await collectZipItems(items, this.bucket);
+		if ('error' in packed) {
+			this.zipWarn.set(packed.error);
+			return;
+		}
+
 		try {
 			await this.notice.saveAll(
-				files.map((entry) => ({ key: entry.key, filename: entry.name, size: entry.size })),
+				packed.files,
 				archiveFileName(this.store.config()?.bucket ?? '', this.prefix()),
 			);
 		} catch {
 			/* The toast already reports the failed file. */
+		}
+	}
+
+	protected zipWarnText(): string {
+		const t = this.i18n.t();
+		switch (this.zipWarn()) {
+			case 'many':
+				return t.zipTooMany;
+			case 'large':
+				return t.zipTooLarge;
+			case 'empty':
+				return t.zipEmpty;
+			case 'unknown':
+				return t.zipUnknownSize;
+			default:
+				return '';
+		}
+	}
+
+	protected setView(mode: 'table' | 'cards'): void {
+		this.viewMode.set(mode);
+		writeStorage(viewModeKey, mode);
+	}
+
+	protected thumbUrl(entry: BucketEntry): string {
+		return `/api/objects/download?key=${encodeURIComponent(entry.key)}`;
+	}
+
+	protected hideThumb(key: string): void {
+		this.brokenThumbs.update((current) => {
+			const next = new Set(current);
+			next.add(key);
+			return next;
+		});
+	}
+
+	protected openFolderDialog(): void {
+		this.folderError.set(null);
+		this.folderDemo.set(false);
+		this.folderName.set('');
+		this.folderOpen.set(true);
+	}
+
+	protected closeFolderDialog(): void {
+		if (this.folderBusy()) return;
+
+		this.folderOpen.set(false);
+	}
+
+	protected onFolderName(event: Event): void {
+		if (!(event.target instanceof HTMLInputElement)) return;
+
+		this.folderName.set(event.target.value);
+		this.folderError.set(null);
+		this.folderDemo.set(false);
+	}
+
+	protected submitFolder(event: Event): void {
+		event.preventDefault();
+		void this.createFolder();
+	}
+
+	private async createFolder(): Promise<void> {
+		if (this.folderBusy()) return;
+
+		const name = this.folderName().trim();
+		this.folderError.set(null);
+		this.folderDemo.set(false);
+		if (!usableName(name)) {
+			this.folderError.set(this.i18n.t().renameBadName);
+			return;
+		}
+		const key = `${this.prefix()}${name}/`;
+		if (this.entries().some((entry) => entry.key === key || entry.key === `${this.prefix()}${name}`)) {
+			this.folderError.set(this.i18n.t().newFolderExists);
+			return;
+		}
+		if (this.demo) {
+			this.folderDemo.set(true);
+			return;
+		}
+
+		this.folderBusy.set(true);
+		try {
+			await this.bucket.createFolder(this.prefix(), name);
+			this.folderOpen.set(false);
+			this.folderName.set('');
+			this.onUploaded();
+		} catch (error) {
+			if (isCancel(error)) return;
+
+			const code = isAxiosError(error)
+				? ((error.response?.data as { code?: string } | undefined)?.code ?? null)
+				: null;
+			this.folderError.set(
+				code === 'DestinationExists'
+					? this.i18n.t().newFolderExists
+					: this.i18n.t().errorGeneric,
+			);
+		} finally {
+			this.folderBusy.set(false);
 		}
 	}
 
@@ -705,12 +905,37 @@ export class App {
 }
 
 const updateSeenKey = 'bucket-lens.update';
+const viewModeKey = 'bucket-lens.view';
 const releaseRoots = [
 	'https://github.com/beratkaratas53/bucket-lens/releases',
 	'https://github.com/beratkaratas53/bucketlens/releases',
 ];
 
-type UpdateNotice = { latest?: unknown; url?: unknown };
+type UpdateNotice = {
+	latest?: unknown;
+	url?: unknown;
+	downloadUrl?: unknown;
+	fileName?: unknown;
+};
+
+function readViewMode(): 'table' | 'cards' {
+	return readStorage(viewModeKey) === 'cards' ? 'cards' : 'table';
+}
+
+function isReleaseAsset(value: string): boolean {
+	try {
+		const url = new URL(value);
+		const page = `${url.origin}${url.pathname}`.toLowerCase();
+		return (
+			url.protocol === 'https:' &&
+			!url.username &&
+			!url.password &&
+			releaseRoots.some((root) => page.startsWith(`${root}/download/`))
+		);
+	} catch {
+		return false;
+	}
+}
 
 function isReleasePage(value: string): boolean {
 	try {

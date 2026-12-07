@@ -1,17 +1,21 @@
 ## Türkçe
 
-- Dosyanın açık olduğu klasörde yeniden adlandırılması eklendi.
-- Seçilen dosya ve klasörlerin aynı kova içinde başka bir klasöre taşınması eklendi. Klasör, içindeki dosyalarla birlikte gider.
-- Seçilen birden fazla dosyanın tek zip olarak inmesi eklendi. İlerleme ziplemeyi, indirmeyi ve diske yazmayı ayrı gösterir. Sağ üstteki İptal yazısına iki kez basınca indirme durur.
-- İndirilen klasörün otomatik seçilmesi için ayar eklendi. Bundan sonra her kayıtta klasör sorulmaz.
-- Dosya ayrıntısındaki işlemler geliştirildi. "İndir" ve "Süreli Bağlantı" sabitken Diğer menüsünden "Yeniden Adlandır", "Taşı", "Başka Sunucuya Kopyala" işlemleri yapılabilir.
+- Yeni klasör oluşturma eklendi.
+- Klasör indirme eklendi. Zip olarak iner, en fazla 50 dosya ve 1 GB. Üstü veya boyutu bilinmeyen dosya zip'e alınmaz.
+- Dosya ayrıntısına önizleme eklendi. Resim, metin ve küçük video/ses bu pencerede görünür.
+- "Başka sunucuya kopyala" butonu "Kopyala" olarak değiştirildi. Dosyayı mevcuttaki sunucuya veya kayıtlı başka bir sunucuya kopyalayabilirsiniz.
+- Tablo'ya ek olarak kart görünümü eklendi. Kartta klasörler yatay, satırda dörder durur. Dosyalar altta, geniş ekranda altı sütun, üstte küçük resim gözükür.
+- Aşağı kayınca breadcrumb, klasör/yükle/yenile ve arama sayfayla birlikte kaydırılıyor.
+- Yeni sürüm uyarısındaki Kur, paketi arka planda indirir ve kurulumu başlatır.
 
 ---
 
 ## English
 
-- Renaming a file in its open folder was added.
-- Moving selected files and folders to another folder in the same bucket was added. A folder goes with the files inside it.
-- Downloading several selected files as one zip was added. Progress shows zipping, downloading, and saving separately. Clicking Cancel twice at the top right stops the download.
-- A download folder chosen in settings was added. Later saves no longer ask for a folder.
-- The actions in the file details were improved. "Download" and "Presigned Link" stay in place, while "Rename", "Move", and "Copy to Another Server" are in the "More" menu.
+- New folder creation added.
+- Folder download added. Downloads as a zip, up to 50 files and 1 GB. Files of unknown size are not zipped.
+- Preview added in file details. Images, text, and small video or audio show in that window.
+- "Copy to another server” is now "Copy”. The destination can be this server or another saved server. On this server you write a new path.
+- Table and card views were added for the list. In cards, folders sit in a horizontal row, four per line. Files sit below, six columns on a wide screen, with a thumbnail on top.
+- When you scroll down, the breadcrumbs, folder/upload/refresh, and search stay at the top.
+- Install on the update banner downloads the package in the background and starts the installer.

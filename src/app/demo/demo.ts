@@ -157,6 +157,14 @@ export class DemoBucketService extends BucketService {
 	override async exists(key: string): Promise<boolean> {
 		return files.some((item) => item.key === key);
 	}
+
+	override async createFolder(): Promise<never> {
+		throw new Error('demo');
+	}
+
+	override async fetchBlob(): Promise<never> {
+		throw new Error('demo');
+	}
 }
 
 function children(prefix: string): BucketEntry[] {

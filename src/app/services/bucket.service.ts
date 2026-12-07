@@ -115,6 +115,20 @@ export class BucketService {
 		}
 	}
 
+	async createFolder(prefix: string, name: string): Promise<{ key: string }> {
+		const { data } = await api.post<{ key: string }>('/objects/folder', { prefix, name });
+		return data;
+	}
+
+	async fetchBlob(key: string, signal?: AbortSignal): Promise<Blob> {
+		const { data } = await api.get<Blob>('/objects/download', {
+			params: { key },
+			responseType: 'blob',
+			signal,
+		});
+		return data;
+	}
+
 	async upload(
 		key: string,
 		file: File,

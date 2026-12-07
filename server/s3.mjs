@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { AwsClient } from 'aws4fetch';
-import { headFtp, listFtp, openFtpDownload, putFtp, removeFtp } from './ftp.mjs';
+import { headFtp, listFtp, mkdirFtp, openFtpDownload, putFtp, removeFtp } from './ftp.mjs';
 import { RequestError } from './request-error.mjs';
 
 export class S3RequestError extends RequestError {
@@ -224,8 +224,40 @@ export function isObjectKey(value) {
 	if (typeof value !== 'string' || !value || value.length > 1024) return false;
 	if (value.includes('\\') || value.includes('\0')) return false;
 
-	const parts = value.split('/');
-	return parts.every((part) => part && part !== '.' && part !== '..');
+	const body = value.endsWith('/') ? value.slice(0, -1) : value;
+	if (!body) return false;
+
+	return body.split('/').every((part) => part && part !== '.' && part !== '..');
+}
+
+export async function createFolder(connection, key, signal) {
+	const folder = key.endsWith('/') ? key : `${key}/`;
+	if (!isObjectKey(folder) || !folder.endsWith('/')) {
+		throw new RequestError(400, 'InvalidKey', 'Invalid path');
+	}
+	const fileKey = folder.slice(0, -1);
+	try {
+		await headObject(connection, fileKey);
+		throw new RequestError(409, 'DestinationExists', 'A file already uses this name');
+	} catch (error) {
+		if (error instanceof RequestError && error.code === 'DestinationExists') throw error;
+		if (!isMissingObject(error)) throw error;
+	}
+	if (connection?.provider === 'ftp') {
+		await mkdirFtp(connection, folder, undefined, signal);
+		return { key: folder };
+	}
+
+	await putObject(connection, folder, Buffer.alloc(0), {
+		contentType: 'application/x-directory',
+		contentLength: 0,
+		signal,
+	});
+	return { key: folder };
+}
+
+function isMissingObject(error) {
+	return error?.status === 404 || error?.code === 'NoSuchKey';
 }
 
 export async function putObject(

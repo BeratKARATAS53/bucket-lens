@@ -40,6 +40,55 @@ export function extensionOf(name: string): string {
 	return base.slice(dot + 1).toLowerCase();
 }
 
+const TEXT_EXTENSIONS = [
+	'txt',
+	'md',
+	'csv',
+	'json',
+	'xml',
+	'log',
+	'yaml',
+	'yml',
+	'html',
+	'css',
+	'js',
+	'ts',
+	'ini',
+];
+
+export type PreviewKind = 'image' | 'text' | 'video' | 'audio';
+
+const IMAGE_PREVIEW_BYTES = 15 * 1024 * 1024;
+const TEXT_PREVIEW_BYTES = 400 * 1024;
+const MEDIA_PREVIEW_BYTES = 40 * 1024 * 1024;
+
+export function previewKind(name: string, size: number | null): PreviewKind | null {
+	const kind = fileKind(name);
+	const extension = extensionOf(name);
+	if (kind === 'image') {
+		if (size != null && size > IMAGE_PREVIEW_BYTES) return null;
+		return 'image';
+	}
+	if (TEXT_EXTENSIONS.includes(extension)) {
+		if (size != null && size > TEXT_PREVIEW_BYTES) return null;
+		return 'text';
+	}
+	if (kind === 'video') {
+		if (size == null || size > MEDIA_PREVIEW_BYTES) return null;
+		return 'video';
+	}
+	if (kind === 'audio') {
+		if (size == null || size > MEDIA_PREVIEW_BYTES) return null;
+		return 'audio';
+	}
+
+	return null;
+}
+
+export function isCardImage(entry: BucketEntry): boolean {
+	return entry.kind === 'file' && fileKind(entry.name) === 'image';
+}
+
 export function fileKind(name: string): FileKind {
 	const extension = extensionOf(name);
 	for (const kind of Object.keys(EXTENSIONS) as Exclude<FileKind, 'other'>[]) {

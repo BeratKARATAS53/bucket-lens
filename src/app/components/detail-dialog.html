@@ -47,6 +47,25 @@
 		<h2 id="detail-title" class="mt-5 text-3xl leading-tight font-semibold break-words">
 			{{ file.name }}
 		</h2>
+		@if (previewType(); as kind) {
+			<div class="mt-4 overflow-hidden rounded-2xl bg-sunken">
+				@if (previewFailed()) {
+					<p class="px-3 py-4 text-sm text-muted">{{ t.previewFailed }}</p>
+				} @else if (kind === 'text' && previewText(); as text) {
+					<pre
+						class="max-h-56 overflow-auto px-3 py-3 font-mono text-xs leading-5 whitespace-pre-wrap"
+					>{{ text }}</pre>
+				} @else if (kind === 'image' && previewUrl(); as url) {
+					<img [src]="url" alt="" class="max-h-64 w-full object-contain" />
+				} @else if (kind === 'video' && previewUrl(); as url) {
+					<video [src]="url" controls class="max-h-64 w-full"></video>
+				} @else if (kind === 'audio' && previewUrl(); as url) {
+					<audio [src]="url" controls class="w-full p-3"></audio>
+				} @else {
+					<p class="px-3 py-4 text-sm text-muted">{{ t.loading }}</p>
+				}
+			</div>
+		}
 		<div class="mt-2 flex items-start gap-1.5">
 			<p
 				class="min-w-0 font-mono text-xs leading-5 break-all transition-colors"
@@ -330,25 +349,49 @@
 			>
 				<p class="text-sm font-semibold">{{ t.copyTo }}</p>
 				<p class="mt-1 text-xs leading-5 text-muted">{{ t.copyLead }}</p>
-				@if (destinations().length === 0) {
+				<div class="mt-3 flex flex-wrap gap-1.5" role="group" [attr.aria-label]="t.copyTo">
+					<button
+						type="button"
+						class="chip"
+						[class.chip-on]="copyWhere() === 'here'"
+						[attr.aria-pressed]="copyWhere() === 'here'"
+						[disabled]="copying()"
+						(click)="setCopyWhere('here')"
+					>
+						{{ t.copyHere }}
+					</button>
+					<button
+						type="button"
+						class="chip"
+						[class.chip-on]="copyWhere() === 'other'"
+						[attr.aria-pressed]="copyWhere() === 'other'"
+						[disabled]="copying()"
+						(click)="setCopyWhere('other')"
+					>
+						{{ t.copyOther }}
+					</button>
+				</div>
+				@if (copyWhere() === 'other' && destinations().length === 0) {
 					<p class="mt-3 text-sm text-muted">{{ t.copyNeedServer }}</p>
 				} @else {
-					<label class="mt-3 block">
-						<span class="label">{{ t.copyServer }}</span>
-						<select
-							class="field"
-							name="destination"
-							[value]="copyTarget()"
-							[disabled]="copying()"
-							(change)="pickDestination($event)"
-						>
-							@for (item of destinations(); track item.id) {
-								<option [value]="item.id" [selected]="item.id === copyTarget()">
-									{{ destinationLabel(item) }}
-								</option>
-							}
-						</select>
-					</label>
+					@if (copyWhere() === 'other') {
+						<label class="mt-3 block">
+							<span class="label">{{ t.copyServer }}</span>
+							<select
+								class="field"
+								name="destination"
+								[value]="copyTarget()"
+								[disabled]="copying()"
+								(change)="pickDestination($event)"
+							>
+								@for (item of destinations(); track item.id) {
+									<option [value]="item.id" [selected]="item.id === copyTarget()">
+										{{ destinationLabel(item) }}
+									</option>
+								}
+							</select>
+						</label>
+					}
 					<label class="mt-3 block">
 						<span class="label">{{ t.copyTargetPath }}</span>
 						<input

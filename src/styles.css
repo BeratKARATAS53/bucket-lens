@@ -27,6 +27,7 @@
 	--ok: #2c6b4a;
 	--shadow: 0 24px 60px rgb(40 28 16 / 0.12);
 	--app-header: 4.75rem;
+	--app-crumbs: 8.25rem;
 }
 
 .dark {

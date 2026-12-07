@@ -1,8 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron';
+import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startServer } from '../server/index.mjs';
+import { isReleaseAsset } from '../server/update.mjs';
 
 let downloadDir = null;
 
@@ -10,9 +12,10 @@ let rendererLocked = false;
 let diskSaves = 0;
 let downloadLocked = false;
 let activeDownload = null;
+let updateJob = null;
 
 function applyLock(win) {
-	downloadLocked = rendererLocked || diskSaves > 0;
+	downloadLocked = rendererLocked || diskSaves > 0 || Boolean(updateJob);
 	if (win && !win.isDestroyed()) win.setClosable(!downloadLocked);
 }
 
@@ -27,6 +30,11 @@ ipcMain.on('download-lock', (event, locked) => {
 
 function watchDiskSave() {
 	session.defaultSession.on('will-download', (_event, item, webContents) => {
+		if (updateJob) {
+			bindUpdateDownload(item, webContents);
+			return;
+		}
+
 		const win = BrowserWindow.fromWebContents(webContents);
 		const target = saveTarget(item.getFilename());
 		if (target) item.setSavePath(target);
@@ -49,6 +57,25 @@ function watchDiskSave() {
 			send(state, true);
 			applyLock(win);
 		});
+	});
+}
+
+function bindUpdateDownload(item, webContents) {
+	const job = updateJob;
+	item.setSavePath(job.path);
+	const send = () => {
+		if (webContents.isDestroyed()) return;
+		webContents.send('update-progress', {
+			received: item.getReceivedBytes(),
+			total: item.getTotalBytes(),
+		});
+	};
+	item.on('updated', send);
+	item.once('done', (_event, state) => {
+		updateJob = null;
+		applyLock(BrowserWindow.fromWebContents(webContents));
+		if (state === 'completed') job.resolve();
+		else job.reject(new Error(state || 'interrupted'));
 	});
 }
 
@@ -155,6 +182,37 @@ ipcMain.handle('download-dir-clear', async () => {
 	downloadDir = null;
 	await writeFile(downloadDirFile(), '');
 });
+
+ipcMain.handle('update-install', async (event, payload) => {
+	const url = typeof payload?.url === 'string' ? payload.url : '';
+	if (!isReleaseAsset(url)) throw new Error('invalid-update');
+	if (updateJob) throw new Error('update-busy');
+
+	const win = BrowserWindow.fromWebContents(event.sender);
+	const name = safeFileName(payload?.name || 'bucket-lens-update');
+	const path = join(app.getPath('temp'), name);
+	await new Promise((resolve, reject) => {
+		updateJob = { path, resolve, reject };
+		applyLock(win);
+		event.sender.downloadURL(url);
+	});
+	await launchInstaller(path);
+	app.releaseSingleInstanceLock();
+	setTimeout(() => app.quit(), 400);
+	return { ok: true };
+});
+
+async function launchInstaller(path) {
+	if (path.toLowerCase().endsWith('.appimage')) {
+		await chmod(path, 0o755);
+		const child = spawn(path, [], { detached: true, stdio: 'ignore' });
+		child.unref();
+		return;
+	}
+
+	const opened = await shell.openPath(path);
+	if (opened) throw new Error(opened);
+}
 
 function downloadDirFile() {
 	return join(app.getPath('userData'), 'download-dir.txt');

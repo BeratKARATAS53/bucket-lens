@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { startServer } from './index.mjs';
-import { describeRelease, isNewer } from './update.mjs';
+import { describeRelease, isNewer, pickInstaller } from './update.mjs';
 
 const page = 'https://github.com/BeratKARATAS53/BucketLens/releases/tag/v0.2.0';
 
@@ -17,15 +17,19 @@ test('a newer release is reported and the same release stays quiet', () => {
 		current: '0.1.0',
 		latest: '0.2.0',
 		url: page,
+		downloadUrl: null,
+		fileName: null,
 	});
 	assert.deepEqual(describeRelease('0.2.0', { version: 'v0.2.0', url: page }), {
 		current: '0.2.0',
 		latest: null,
 		url: null,
+		downloadUrl: null,
+		fileName: null,
 	});
 	assert.deepEqual(
 		describeRelease('0.1.0', { version: '0.2.0', url: 'https://example.com/release' }),
-		{ current: '0.1.0', latest: null, url: null },
+		{ current: '0.1.0', latest: null, url: null, downloadUrl: null, fileName: null },
 	);
 	assert.deepEqual(
 		describeRelease('0.1.0', {
@@ -36,8 +40,25 @@ test('a newer release is reported and the same release stays quiet', () => {
 			current: '0.1.0',
 			latest: '0.1.1',
 			url: 'https://github.com/BeratKARATAS53/bucket-lens/releases/tag/v0.1.1',
+			downloadUrl: null,
+			fileName: null,
 		},
 	);
+});
+
+test('the windows installer is picked from release assets', () => {
+	const exe = {
+		name: 'bucket-lens-windows-x64.exe',
+		browser_download_url:
+			'https://github.com/BeratKARATAS53/BucketLens/releases/download/v0.2.0/bucket-lens-windows-x64.exe',
+	};
+	const deb = {
+		name: 'bucket-lens-linux-amd64.deb',
+		browser_download_url:
+			'https://github.com/BeratKARATAS53/BucketLens/releases/download/v0.2.0/bucket-lens-linux-amd64.deb',
+	};
+	assert.equal(pickInstaller([exe, deb], 'win32', false)?.name, exe.name);
+	assert.equal(pickInstaller([exe, deb], 'linux', true)?.name, deb.name);
 });
 
 test('the update route returns the release page only when a newer version exists', async () => {
@@ -56,6 +77,8 @@ test('the update route returns the release page only when a newer version exists
 			current: '0.1.0',
 			latest: '0.2.0',
 			url: page,
+			downloadUrl: null,
+			fileName: null,
 		});
 	} finally {
 		await close(server);
@@ -80,6 +103,8 @@ test('a release check that cannot reach GitHub stays quiet', async () => {
 			current: '0.1.0',
 			latest: null,
 			url: null,
+			downloadUrl: null,
+			fileName: null,
 		});
 	} finally {
 		await close(server);

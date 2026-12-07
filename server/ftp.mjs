@@ -111,6 +111,18 @@ export async function headFtp(connection, key, connect = connectFtp) {
 	});
 }
 
+export async function mkdirFtp(connection, key, connect = connectFtp, signal) {
+	const relative = sanitizeRelative(key);
+	if (!relative) throw new RequestError(400, 'InvalidKey', 'Invalid path');
+	return useClient(connection, signal, connect, async (client) => {
+		if (typeof client.ensureDir !== 'function') {
+			throw new RequestError(400, 'InvalidKey', 'Invalid path');
+		}
+
+		await client.ensureDir(ftpJoin(connection.bucket, relative));
+	});
+}
+
 export async function putFtp(connection, key, body, connect = connectFtp, signal) {
 	const relative = sanitizeRelative(key);
 	if (!relative) throw new RequestError(400, 'InvalidKey', 'Invalid path');

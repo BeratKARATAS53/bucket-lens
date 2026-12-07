@@ -12,6 +12,11 @@ export interface BucketLensBridge {
 	chooseDownloadDir?(): Promise<string | null>;
 	clearDownloadDir?(): Promise<void>;
 	cancelSave?(): void;
+	installUpdate?(
+		url: string,
+		filename: string,
+		onProgress?: (update: { received: number; total: number }) => void,
+	): Promise<{ ok: boolean }>;
 }
 
 declare global {

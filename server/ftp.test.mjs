@@ -8,6 +8,7 @@ import {
 	normalizeFtpHost,
 	normalizeFtpRoot,
 	probeFtpRead,
+	mkdirFtp,
 	putFtp,
 	removeFtp,
 	renameFtp,
@@ -194,6 +195,17 @@ test('ftp rename removes the destination when replacing', async () => {
 		['remove', 'b.txt'],
 		['rename', 'a.txt', 'b.txt'],
 	]);
+});
+
+test('an ftp folder is created with ensureDir', async () => {
+	const calls = [];
+	await mkdirFtp(connection(), 'photos/2024/', async () => ({
+		async ensureDir(path) {
+			calls.push(path);
+		},
+		close() {},
+	}));
+	assert.deepEqual(calls, ['photos/2024']);
 });
 
 test('a path that leaves the ftp folder is rejected', async () => {

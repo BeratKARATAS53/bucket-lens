@@ -269,7 +269,22 @@ test('a copy stays between saved connections and reports progress', async () => 
 			body: JSON.stringify({ key: 'a.txt', destinationId: 'source' }),
 		});
 		assert.equal(same.status, 400);
-		assert.equal((await same.json()).code, 'SameConnection');
+		assert.equal((await same.json()).code, 'SamePath');
+		const local = await fetch(`http://127.0.0.1:${port}/api/objects/copy`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				key: 'a.txt',
+				destinationId: 'source',
+				destinationKey: 'b.txt',
+			}),
+		});
+		assert.equal(local.status, 202);
+		const localJob = await local.json();
+		release();
+		const localDone = await waitForCopy(port, localJob.id);
+		assert.equal(localDone.status, 'done');
+		assert.deepEqual(seen.at(-1), ['source', 'source', 'a.txt', 'b.txt', false]);
 		const badKey = await fetch(`http://127.0.0.1:${port}/api/objects/copy`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
@@ -305,7 +320,10 @@ test('a copy stays between saved connections and reports progress', async () => 
 		assert.equal(done.status, 'done');
 		assert.equal(done.method, 'stream');
 		assert.equal(done.key, 'kept/a.txt');
-		assert.deepEqual(seen, [['source', 'dest', 'album/a.txt', 'kept/a.txt', true]]);
+		assert.deepEqual(seen, [
+			['source', 'source', 'a.txt', 'b.txt', false],
+			['source', 'dest', 'album/a.txt', 'kept/a.txt', true],
+		]);
 
 		const again = await fetch(`http://127.0.0.1:${port}/api/objects/copy`, {
 			method: 'POST',

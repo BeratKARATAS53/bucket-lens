@@ -31,11 +31,11 @@ export async function copyBetween(source, destination, sourceKey, destinationKey
 		probeFtpRead,
 		...options.io,
 	};
-	if (source?.id && source.id === destination?.id) {
-		throw new RequestError(400, 'SameConnection', 'Pick a different server');
-	}
 	if (!isObjectKey(sourceKey) || !isObjectKey(destinationKey)) {
 		throw new RequestError(400, 'InvalidKey', 'Invalid path');
+	}
+	if (source?.id && source.id === destination?.id && sourceKey === destinationKey) {
+		throw new RequestError(400, 'SamePath', 'Source and destination are the same');
 	}
 	if (options.signal?.aborted) throw canceled();
 

@@ -178,16 +178,32 @@ test('a short ftp upload is removed again', async () => {
 	assert.ok(calls.includes('delete:dest:a.txt'));
 });
 
-test('the same connection cannot be the destination', async () => {
+test('the same path on the same server is refused', async () => {
 	const { calls, io } = recorder();
 	await assert.rejects(
 		() =>
 			copyBetween(source({ id: 'only' }), destination({ id: 'only' }), 'a.txt', 'a.txt', {
 				io,
 			}),
-		(error) => error.code === 'SameConnection',
+		(error) => error.code === 'SamePath',
 	);
 	assert.deepEqual(calls, []);
+});
+
+test('a file can be copied to another path on the same server', async () => {
+	const { calls, io } = recorder({ size: 4 });
+	const result = await copyBetween(source({ id: 'only' }), destination({ id: 'only' }), 'a.txt', 'b.txt', {
+		io: {
+			...io,
+			async headObject(_connection, key) {
+				calls.push(`head:${key}`);
+				if (key === 'b.txt') throw new RequestError(404, 'NoSuchKey', 'missing');
+				return { size: 4, contentType: 'text/plain' };
+			},
+		},
+	});
+	assert.equal(result.key, 'b.txt');
+	assert.equal(result.method, 'server');
 });
 
 test('copy jobs report failures and can be canceled', async () => {
