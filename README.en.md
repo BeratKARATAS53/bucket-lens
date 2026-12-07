@@ -12,11 +12,11 @@ Welcome. The bucket opens from here when there is no key yet.
 
 ![Welcome screen](docs/en/welcome.png)
 
-With a bucket open, the folder summary, search, subfolder scan, and type filters stay on the same screen.
+With a bucket open, the folder summary, search, subfolder scan, and type filters stay on the same screen. You can switch to a card view. You can also create a folder.
 
 ![File list](docs/en/list.png)
 
-Clicking a file shows its size, date, storage class, and content type in a window. The path can be copied. Download starts from this window.
+Clicking a file shows its size, date, storage class, and content type in a window. You can look at images and text there. The path can be copied. Download starts from this window. You can copy the file to this server or another saved one.
 
 ![File details](docs/en/detail.png)
 

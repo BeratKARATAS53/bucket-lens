@@ -12,11 +12,11 @@ Karşılama. Anahtar henüz yokken kova buradan açılır.
 
 ![Karşılama ekranı](docs/karsilama.png)
 
-Kova açıkken klasör özeti, arama, alt klasör taraması ve tür süzgeçleri aynı ekranda durur.
+Kova açıkken klasör özeti, arama, alt klasör taraması ve tür süzgeçleri aynı ekranda durur. İstersen kart görünümüne geçersin. Yeni klasör de açabilirsin.
 
 ![Dosya listesi](docs/liste.png)
 
-Bir dosyaya tıklanınca boyut, tarih, depolama sınıfı ve içerik türü pencerede görünür. Yol kopyalanır. İndirme bu pencereden başlar.
+Bir dosyaya tıklanınca boyut, tarih, depolama sınıfı ve içerik türü pencerede görünür. Resme ve metne oradan bakabilirsin. Yol kopyalanır. İndirme bu pencereden başlar. Dosyayı bu sunucuya veya kayıtlı başka bir sunucuya kopyalayabilirsin.
 
 ![Dosya ayrıntısı](docs/ayrinti.png)
 

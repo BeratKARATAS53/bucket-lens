@@ -6,7 +6,7 @@ const tr = {
 	addKey: 'Anahtar ekle',
 	welcomeTitle: 'Kovayı aç',
 	welcomeBody: 'Anahtarını kaydet. Klasöre gir, dosyayı seç, indir.',
-	permissionHint: 'Listeleme ve okuma yeter. Dosya yüklemek için yazma izni de gerekir.',
+	permissionHint: 'Listeleme ve okuma yeter. Yüklemek veya klasör açmak için yazma izni de gerekir.',
 	bucket: 'Kova adı',
 	provider: 'Sağlayıcı',
 	providerBackblaze: 'Backblaze B2',
@@ -66,7 +66,7 @@ const tr = {
 	upload: 'Dosya yükle',
 	newFolder: 'Klasör',
 	newFolderTitle: 'Klasör oluştur',
-	newFolderLead: 'Klasör, şu an açık olan yerde oluşur.',
+	newFolderLead: 'Klasör, şu an baktığın yerde açılır.',
 	newFolderName: 'Klasör adı',
 	newFolderCreate: 'Oluştur',
 	newFolderDemo: 'Demoda klasör oluşmaz.',
@@ -114,7 +114,7 @@ const tr = {
 	copyHere: 'Bu sunucu',
 	copyOther: 'Başka sunucu',
 	copyLead:
-		'Dosya seçtiğin yere kopyalanır. Aynı sunucuda yeni bir yol yaz. Kaynakta okuma, hedefte yazma izni aranır. Üst sınır 1 GB.',
+		'Dosyayı bu sunucuya veya kayıtlı başka bir sunucuya kopyalayabilirsin. Aynı sunucudaysan yeni bir yol yaz. Kaynakta okuma, hedefte yazma izni gerekir. Üst sınır 1 GB.',
 	copyServer: 'Hedef sunucu',
 	copyTargetPath: 'Hedef yol',
 	copyStart: 'Kopyala',
@@ -269,21 +269,24 @@ const tr = {
 	updateFailed: 'Kurulum başlatılamadı.',
 	updateDismiss: 'Gizle',
 	landingNoMac: 'macOS kurulumu yok.',
-	landingPointBrowse: 'Klasör özeti, gezinme, arama ve türe göre süzme aynı ekranda.',
-	landingPointDetail: 'Dosyaya tıklayınca ayrıntı açılır. İndirme oradan başlar.',
+	landingPointBrowse:
+		'Klasör özeti, gezinme, arama ve türe göre süzme aynı ekranda. İstersen kart görünümüne geçersin.',
+	landingPointDetail: 'Dosyaya tıklayınca ayrıntı açılır. Oradan bakıp indirebilirsin.',
 	landingPointLocal: 'Türkçe ve İngilizce. İstersen koyu görünüme geç.',
 	faqTitle: 'Sıkça sorulan sorular',
 	faqUse: 'Nasıl kullanılır?',
 	faqUseA:
-		'Uygulamayı indirip kur. Anahtarı kaydet, kova adını yaz. Klasörler açılır. Dosyayı bulup indirebilir, açık klasöre yeni dosya yükleyebilirsin. Kurmadan önce listedeki görüntüye tıklayıp örneğe bakabilirsin.',
+		'Uygulamayı indirip kur. Anahtarı kaydet, kova adını yaz. Klasörler açılır. Dosyayı bulup indirebilir, açık klasöre yeni dosya yükleyebilirsin. İstersen yeni klasör de açarsın. Kurmadan önce listedeki görüntüye tıklayıp örneğe bakabilirsin.',
 	faqActions: 'Hangi işlemleri yapabilirim?',
 	faqActionsList:
-		'Dosyaları listeleyip indirebilirsin. Klasör, 50 dosya ve 1 GB altındaysa zip iner. Birden fazla dosyayı seçince tek zip iner. Aynı kova içinde klasör oluşturabilir, yeniden adlandırabilir ve taşıyabilirsin. 1 GB’a kadar dosyayı bu sunucuya veya kayıtlı başka sunucuya kopyalayabilirsin. Büyük dosyada sağ üstte ilerleme görünür.',
+		'Dosyaları listeleyip indirebilirsin. Klasörü zip olarak da indirebilirsin; en fazla 50 dosya ve 1 GB. Birden fazla dosya seçersen tek zip iner. Aynı kova içinde klasör açabilir, adını değiştirebilir, taşıyabilirsin. Dosyayı bu sunucuya veya kayıtlı başka bir sunucuya kopyalayabilirsin, üst sınır 1 GB. Büyük indirmede sağ üstte ilerleme görünür.',
 	faqActionsUpload:
 		'Açık klasöre dosya yükleyebilirsin. Pencereye ya da doğrudan listeye bırakman yeter.',
 	faqActionsConflict:
 		'Aynı ad varsa uyarı çıkar. Mevcut dosyayı güncelleyebilir ya da yenisini yanına ekleyebilirsin.',
 	faqActionsLink: 'S3 kovalarında süreli bağlantı oluşturulabilir. FTP’de bu bağlantı yoktur.',
+	faqActionsPreview:
+		'Dosyanın ayrıntısında resme, metne, kısa video veya sese bakabilirsin. Listeyi tablo ya da kart olarak görebilirsin. Yeni sürüm çıkınca Kur’a basarsan paket iner, kurulum başlar.',
 	faqActionsDelete: 'Silme sonra gelecek.',
 	faqSystems: 'Hangi sistemler destekleniyor?',
 	faqSystemsA:
@@ -296,10 +299,10 @@ const tr = {
 		'Ücretsizdir. Kendi B2, Wasabi, S3, R2, Spaces, MinIO veya FTP hesabınla bağlanırsın.',
 	faqKey: 'Anahtarım nerede durur?',
 	faqKeyA:
-		'Anahtar bu bilgisayarda kalır. Listeleme ve okuma yeter. Dosya yüklemek için yazma izni de gerekir. Linux’ta kaydın durması için GNOME Keyring veya KWallet açık olmalı.',
+		'Anahtar bu bilgisayarda kalır. Listeleme ve okuma yeter. Yüklemek veya klasör açmak için yazma izni de gerekir. Linux’ta kaydın durması için GNOME Keyring veya KWallet açık olmalı.',
 	faqDemo: 'Demoda kendi kovama bakabilir miyim?',
 	faqDemoA:
-		'Demo örnek bir listedir. İndirme, yükleme, kopyalama ve süreli bağlantı orada çalışmaz. Kendi kovan için uygulamayı kurup anahtarı orada kaydedersin.',
+		'Demo örnek bir listedir. İndirme, yükleme, kopyalama ve süreli bağlantı orada çalışmaz. Yeni klasör de açılmaz. Kendi kovan için uygulamayı kurup anahtarı orada kaydedersin.',
 	footerBy: '{name} tarafından geliştirildi',
 	footerRights: '© 2026 tüm hakları saklıdır',
 	footerLegal: 'Yasal belgeler',
@@ -318,7 +321,7 @@ const en: { [K in keyof typeof tr]: string } = {
 	welcomeTitle: 'Open a bucket',
 	welcomeBody: 'Save your key. Open a folder, pick a file, and download it.',
 	permissionHint:
-		'Listing and reading are enough to browse. Uploading also needs write permission.',
+		'Listing and reading are enough to browse. Uploading or creating a folder also needs write permission.',
 	bucket: 'Bucket name',
 	provider: 'Provider',
 	providerBackblaze: 'Backblaze B2',
@@ -377,7 +380,7 @@ const en: { [K in keyof typeof tr]: string } = {
 	upload: 'Upload',
 	newFolder: 'Folder',
 	newFolderTitle: 'New folder',
-	newFolderLead: 'The folder is created in the place that is open.',
+	newFolderLead: 'The folder is created where you are now.',
 	newFolderName: 'Folder name',
 	newFolderCreate: 'Create',
 	newFolderDemo: 'Folders cannot be created in the demo.',
@@ -425,7 +428,7 @@ const en: { [K in keyof typeof tr]: string } = {
 	copyHere: 'This server',
 	copyOther: 'Another server',
 	copyLead:
-		'The file is copied to the place you pick. On this server, write a new path. Reading is required on the source, and writing on the destination. The limit is 1 GB.',
+		'You can copy the file to this server or another saved one. On this server, type a new path. The source needs read access, the destination needs write access. The limit is 1 GB.',
 	copyServer: 'Destination server',
 	copyTargetPath: 'Destination path',
 	copyStart: 'Copy',
@@ -582,21 +585,24 @@ const en: { [K in keyof typeof tr]: string } = {
 	updateFailed: 'The installer could not start.',
 	updateDismiss: 'Hide',
 	landingNoMac: 'There is no macOS build.',
-	landingPointBrowse: 'Folder summary, browsing, search, and type filters on one screen.',
-	landingPointDetail: 'Click a file to open its details. Download starts there.',
+	landingPointBrowse:
+		'Folder summary, browsing, search, and type filters on one screen. Switch to a card view if you want.',
+	landingPointDetail: 'Click a file to open its details. You can preview it there and download it.',
 	landingPointLocal: 'Turkish and English, and a dark theme when you want it.',
 	faqTitle: 'Frequently asked questions',
 	faqUse: 'How do I use it?',
 	faqUseA:
-		'Download and install the app. Save your key and enter the bucket name. Folders open. Find a file and download it, or upload a new file into the open folder. Before you install, click the list image to see a sample.',
+		'Download and install the app. Save your key and enter the bucket name. Folders open. Find a file and download it, or upload a new file into the open folder. You can also create a folder. Before you install, click the list image to see a sample.',
 	faqActions: 'What can I do?',
 	faqActionsList:
-		'You can list files and download them. A folder of at most 50 files and 1 GB downloads as a zip. Selecting several files also downloads one zip. You can create a folder, rename, and move inside the same bucket. A file up to 1 GB can be copied on this server or to another saved server. A large download shows its progress at the top right.',
+		'You can list files and download them. You can also download a folder as a zip, up to 50 files and 1 GB. If you select several files, they come down as one zip. In the same bucket you can create a folder, rename, and move. You can copy a file to this server or another saved one, up to 1 GB. A large download shows its progress at the top right.',
 	faqActionsUpload:
 		'You can upload into the open folder. Drop the file on the window or straight onto the list.',
 	faqActionsConflict:
 		'If that name is already there, a warning appears. You can update the existing file or add the new one beside it.',
 	faqActionsLink: 'A presigned URL can be created for S3 buckets. FTP does not offer that link.',
+	faqActionsPreview:
+		'In the file details you can look at images, text, and short video or audio. The list can be a table or cards. When a new version is ready, Install downloads the package and starts setup.',
 	faqActionsDelete: 'Deleting comes later.',
 	faqSystems: 'Which systems are supported?',
 	faqSystemsA:
@@ -609,10 +615,10 @@ const en: { [K in keyof typeof tr]: string } = {
 		'It is free. You connect with your own B2, Wasabi, S3, R2, Spaces, MinIO, or FTP account.',
 	faqKey: 'Where does my key stay?',
 	faqKeyA:
-		'The key stays on this computer. Listing and reading are enough to browse. Uploading also needs write permission. On Linux, GNOME Keyring or KWallet needs to be open so the key can be saved.',
+		'The key stays on this computer. Listing and reading are enough to browse. Uploading or creating a folder also needs write permission. On Linux, GNOME Keyring or KWallet needs to be open so the key can be saved.',
 	faqDemo: 'Can I open my own bucket in the demo?',
 	faqDemoA:
-		'The demo is a sample list. Download, upload, copy, and presigned URLs do not run there. To open your own bucket, install the app and save the key there.',
+		'The demo is a sample list. Download, upload, copy, and presigned URLs do not run there. You also cannot create a folder. To open your own bucket, install the app and save the key there.',
 	footerBy: 'Developed by {name}',
 	footerRights: '© 2026 all rights reserved',
 	footerLegal: 'Legal',

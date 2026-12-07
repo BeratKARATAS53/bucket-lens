@@ -85,6 +85,7 @@ export class Landing {
 				'faqActionsUpload',
 				'faqActionsConflict',
 				'faqActionsLink',
+				'faqActionsPreview',
 				'faqActionsDelete',
 			],
 		},
